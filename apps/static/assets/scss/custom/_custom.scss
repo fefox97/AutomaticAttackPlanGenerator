@@ -103,6 +103,14 @@
     }
 }
 
+// Keep the fixed Threat Catalogue column opaque while other columns scroll behind it.
+#threatCatalogTable_wrapper {
+    .dtfc-fixed-start,
+    .dtfc-fixed-left {
+        background-color: var(--bs-card-bg, var(--bs-body-bg));
+    }
+}
+
 div.dataTables_scrollBody {
     border-left: none !important;
 }
