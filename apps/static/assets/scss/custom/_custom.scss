@@ -120,12 +120,11 @@ div.dataTables_scrollBody {
     }
 }
 
-// div.dt-button-collection with brother button.buttons-colvis
-
-.buttons-colvis ~ .dt-button-collection {
-    overflow: scroll !important;
-    max-height: fill-available !important;
-    max-height: 80% !important;
+// DataTables positions the collection; the inner menu must not inherit Volt's top: 100%.
+.buttons-colvis[aria-expanded="true"] ~ .dt-button-collection > .dropdown-menu {
+    top: auto;
+    max-height: 60vh;
+    overflow-y: auto;
 }
 
 .h8 {
