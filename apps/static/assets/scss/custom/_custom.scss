@@ -323,6 +323,12 @@ pre[class*=language-]{
 .sidebar {
     .sidebar-inner {
         height: 100vh;
+        // Hide the native rails without disabling sidebar scrolling.
+        scrollbar-width: none;
+
+        &::-webkit-scrollbar {
+            display: none;
+        }
     }
     .nav {
         white-space: normal !important;
