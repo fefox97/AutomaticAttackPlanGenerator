@@ -94,6 +94,8 @@ class Config(object):
     JIRA_TICKET_TYPE  = os.getenv('JIRA_TICKET_TYPE', None)
     JIRA_USERNAME  = os.getenv('JIRA_USERNAME', None)
     JIRA_API_KEY  = os.getenv('JIRA_API_KEY', None)
+    JIRA_CUSTOM_FIELD_EMAIL  = os.getenv('JIRA_CUSTOM_FIELD_EMAIL', None)
+    JIRA_CUSTOM_FIELD_DATE  = os.getenv('JIRA_CUSTOM_FIELD_DATE', None)
 
     # Social AUTH context
     SOCIAL_AUTH_GITHUB  = False

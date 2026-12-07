@@ -641,8 +641,8 @@ def ticket():
                 'project': {'key': app.config['JIRA_PROJECT']},
                 'summary': subject,
                 'description': issue,
-                'customfield_10037': email,
-                'customfield_10038': date,
+                app.config['JIRA_CUSTOM_FIELD_EMAIL']: email,
+                app.config['JIRA_CUSTOM_FIELD_DATE']: date,
                 'issuetype': {'name': app.config['JIRA_TICKET_TYPE']}
             }
         )

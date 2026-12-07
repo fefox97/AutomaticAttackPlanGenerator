@@ -169,7 +169,6 @@ function sendTicket() {
     });
     $('#ticketIssue').val('');
     $('#ticketSubject').val('');
-    $('#ticketEmail').val('');
 }
 
 var old_tasks = [];
