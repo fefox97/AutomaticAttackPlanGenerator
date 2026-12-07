@@ -1,0 +1,1 @@
+File temporaneo per verificare la transizione Jira al merge di una pull request tra due rami di test. Non modifica il comportamento dell’applicazione.
