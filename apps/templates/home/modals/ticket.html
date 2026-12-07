@@ -24,6 +24,13 @@
                     <textarea class="form-control mt-2" id="ticketIssue" style="height: 150px" placeholder="Please describe the issue you are experiencing"></textarea>
                     <label for="issue">Issue</label>
                 </div>
+                <div class="mb-3">
+                    <label for="ticketAttachments" class="form-label">Attachments (optional)</label>
+                    <input type="file" id="ticketAttachments" class="form-control" multiple
+                           aria-describedby="ticketAttachmentsHelp">
+                    <div id="ticketAttachmentsHelp" class="form-text">Up to 5 files, 10 MB total.</div>
+                </div>
+                <div id="ticketError" class="alert alert-danger d-none" role="alert"></div>
             </div>
 
             <div class="modal-footer">
