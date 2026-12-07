@@ -147,28 +147,52 @@ function sendSupportRequest() {
 }
 
 function sendTicket() {
-    let issue = $('#ticketIssue').val();
-    let subject = $('#ticketSubject').val();
-    let email = $('#ticketEmail').val();
+    const sendButton = $('#sendTicket');
+    const error = $('#ticketError');
+    const attachmentInput = document.getElementById('ticketAttachments');
+    const files = Array.from(attachmentInput.files);
+    const data = new FormData();
+    const subject = $('#ticketSubject').val().trim();
+    const issue = $('#ticketIssue').val().trim();
+
+    if (sendButton.prop('disabled')) {
+        return;
+    }
+    error.addClass('d-none').text('');
+    if (!subject || !issue) {
+        error.text('Enter a subject and describe the issue.').removeClass('d-none');
+        return;
+    }
+    if (files.length > 5 || files.reduce((total, file) => total + file.size, 0) > 10 * 1024 * 1024) {
+        error.text('Select at most 5 attachments, up to 10 MB total.').removeClass('d-none');
+        return;
+    }
+
+    data.append('subject', subject);
+    data.append('issue', issue);
+    files.forEach(file => data.append('attachments', file));
+    sendButton.prop('disabled', true);
     $.ajax({
         url: '/api/ticket',
         type: 'POST',
-        data: {
-            issue: issue,
-            subject: subject,
-            email: email
-        },
+        data: data,
+        processData: false,
+        contentType: false,
         success: function(response) {
-            $('#ticketModal').modal('hide');
-            showModal('Ticket', response);
+            $('#ticketSubject').val('');
+            $('#ticketIssue').val('');
+            attachmentInput.value = '';
+            const title = response.failed_attachments?.length ? 'Ticket created with upload errors' : 'Ticket';
+            $('#ticketModal').one('hidden.bs.modal', () => showModal(title, response.message)).modal('hide');
         },
         error: function(response) {
-            $('#ticketModal').modal('hide');
-            showModal('Ticket', response);
+            const message = response.responseJSON?.message || 'Could not submit the ticket. Check the files and try again.';
+            error.text(message).removeClass('d-none');
+        },
+        complete: function() {
+            sendButton.prop('disabled', false);
         }
     });
-    $('#ticketIssue').val('');
-    $('#ticketSubject').val('');
 }
 
 var old_tasks = [];

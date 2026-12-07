@@ -14,6 +14,7 @@ from flask import render_template_string, request, send_file, make_response
 from flask_security import auth_required, current_user, roles_required
 from flask import current_app as app
 from flask import jsonify
+from werkzeug.utils import secure_filename
 from apps.authentication.models import Notifications, Tasks, ApiToken
 from apps.exception.MACMCheckException import MACMCheckException
 from apps.my_modules import converter, macm, utils
@@ -625,32 +626,83 @@ def nmap(parser):
         traceback.print_exc()
         return make_response(jsonify({'message': error.args}), 400)
 
-@roles_required('admin')
-@auth_required()
+_TICKET_ATTACHMENT_LIMIT = 5
+_TICKET_ATTACHMENT_BYTES = 10 * 1024 * 1024
+_TICKET_REQUEST_BYTES = _TICKET_ATTACHMENT_BYTES + 256 * 1024
+
+
 @blueprint.route('/ticket', methods=['POST'])
+@auth_required()
+@roles_required('admin')
 def ticket():
-    jira = Jira(url=app.config['JIRA_URL'], username=app.config['JIRA_USERNAME'], password=app.config['JIRA_API_KEY'], cloud=True)
+    if request.mimetype == 'multipart/form-data':
+        # Limit the body before parsing; keep any stricter application limit.
+        limit_property = getattr(type(request._get_current_object()), 'max_content_length', None)
+        if isinstance(limit_property, property) and limit_property.fset is not None:
+            limit = request.max_content_length
+            request.max_content_length = min(limit, _TICKET_REQUEST_BYTES) if limit is not None else _TICKET_REQUEST_BYTES
+        elif request.content_length is None:
+            return jsonify(message='An upload size is required.'), 411
+        if request.content_length is not None and request.content_length > _TICKET_REQUEST_BYTES:
+            return jsonify(message='Attachments must total at most 10 MB.'), 413
+
     issue = request.form.get('issue')
     subject = request.form.get('subject')
-    email = request.form.get('email')
+    if not subject or not subject.strip() or not issue or not issue.strip():
+        return jsonify(message='Enter a subject and describe the issue.'), 400
+
+    files = [file for file in request.files.getlist('attachments') if file.filename]
+    if len(files) > _TICKET_ATTACHMENT_LIMIT:
+        return jsonify(message='Select at most 5 attachments.'), 400
+    attachments = []
+    total_bytes = 0
+    for file in files:
+        filename = secure_filename(file.filename)
+        if not filename or len(filename) > 255:
+            return jsonify(message='Rename the attachment and try again.'), 400
+        file.stream.seek(0, 2)
+        size = file.stream.tell()
+        file.stream.seek(0)
+        if not size:
+            return jsonify(message='Remove empty attachments before submitting.'), 400
+        total_bytes += size
+        if total_bytes > _TICKET_ATTACHMENT_BYTES:
+            return jsonify(message='Attachments must total at most 10 MB.'), 413
+        attachments.append((filename, file.stream))
+
     date = datetime.datetime.now().strftime('%Y-%m-%d')
-    app.logger.info(f"Creating Jira issue with subject {subject} and issue {issue}")
     try:
+        jira = Jira(url=app.config['JIRA_URL'], username=app.config['JIRA_USERNAME'], password=app.config['JIRA_API_KEY'], cloud=True)
         new_issue = jira.issue_create(
             fields={
                 'project': {'key': app.config['JIRA_PROJECT']},
                 'summary': subject,
                 'description': issue,
-                app.config['JIRA_CUSTOM_FIELD_EMAIL']: email,
+                app.config['JIRA_CUSTOM_FIELD_EMAIL']: current_user.email,
                 app.config['JIRA_CUSTOM_FIELD_DATE']: date,
                 'issuetype': {'name': app.config['JIRA_TICKET_TYPE']}
             }
         )
-        app.logger.info(f"Jira issue created with ID {new_issue['key']}")
-    except Exception as error:
-        app.logger.error(f"Error creating Jira issue: {error.args}", exc_info=True)
-        return make_response(jsonify({'message': error.args}), 400)
-    return make_response(jsonify({'message': 'Report created successfully with ID ' + new_issue['key']}), 200)
+        issue_key = new_issue['key']
+    except Exception:
+        app.logger.exception('Could not create Jira ticket')
+        return jsonify(message='Could not create the Jira ticket. Try again.'), 502
+
+    failed = []
+    for filename, stream in attachments:
+        try:
+            if not jira.add_attachment_object(issue_key, stream, filename):
+                raise RuntimeError('Jira did not return an attachment')
+        except Exception:
+            app.logger.exception('Could not upload an attachment to Jira ticket %s', issue_key)
+            failed.append(filename)
+
+    message = f'Report created successfully with ID {issue_key}'
+    if failed:
+        # The issue already exists; do not make a retry create a duplicate ticket.
+        message += f". Upload failed for: {', '.join(failed)}. Add these files to the existing ticket in Jira."
+    return jsonify(message=message, issue_key=issue_key, failed_attachments=failed), 200
+
 
 @blueprint.route('/issue', methods=['POST'])
 @auth_required()
