@@ -3,12 +3,21 @@
 from apps.catalogs import blueprint
 from flask import request
 from flask import current_app as app
-from apps.databases.models import AssetTypeCatalogRevision, AssetTypes, Capec, MacmChecks, MethodologyCatalogue, Protocols, ThreatCatalogue, \
+from apps.databases.models import AssetTypeCatalogRevision, AssetTypes, CatalogRevision, Capec, MacmChecks, MethodologyCatalogue, Protocols, ThreatCatalogue, \
     ToolCatalogue
 
 from flask_security import auth_required, current_user
 
 from apps import render_template
+
+def _catalog_history(catalog):
+    if not current_user.is_authenticated or not (current_user.has_role('editor') or current_user.has_role('admin')):
+        return None
+    history = CatalogRevision.query.filter_by(Catalog=catalog).order_by(CatalogRevision.Version.desc()).limit(20).all()
+    if not history and catalog == 'AssetTypesCatalog':
+        return AssetTypeCatalogRevision.query.order_by(AssetTypeCatalogRevision.Version.desc()).limit(20).all()
+    return history
+
 
 @blueprint.route('/capec', methods=['GET'])
 def capec():
@@ -28,7 +37,7 @@ def capec():
         meta_attack_pattern_number = None
         standard_attack_pattern_number = None
         detailed_attack_pattern_number = None
-    return render_template(f"catalogs/capec.html", segment=get_segment(request), table=table, meta_attack_pattern_number=meta_attack_pattern_number, standard_attack_pattern_number=standard_attack_pattern_number, detailed_attack_pattern_number=detailed_attack_pattern_number)
+    return render_template(f"catalogs/capec.html", segment=get_segment(request), table=table, meta_attack_pattern_number=meta_attack_pattern_number, standard_attack_pattern_number=standard_attack_pattern_number, detailed_attack_pattern_number=detailed_attack_pattern_number, catalog_history=_catalog_history('Capec'))
 
 @blueprint.route('/capec-detail', methods=['GET'])
 def capec_detail():
@@ -44,7 +53,7 @@ def threat_catalog():
             table = None
     except:
         table = None
-    return render_template(f"catalogs/threat-catalog.html", segment=get_segment(request), table=table)
+    return render_template(f"catalogs/threat-catalog.html", segment=get_segment(request), table=table, catalog_history=_catalog_history('ThreatCatalog'))
 
 @blueprint.route('/tools', methods=['GET'])
 def tools():
@@ -54,7 +63,7 @@ def tools():
             table = None
     except:
         table = None
-    return render_template(f"catalogs/tools.html", segment=get_segment(request), table=table)
+    return render_template(f"catalogs/tools.html", segment=get_segment(request), table=table, catalog_history=_catalog_history('ToolCatalog'))
 
 @blueprint.route('/asset-types', methods=['GET'])
 def asset_types():
@@ -64,10 +73,8 @@ def asset_types():
             table = None
     except:
         table = None
-    history = None
-    if current_user.is_authenticated and (current_user.has_role('editor') or current_user.has_role('admin')):
-        history = AssetTypeCatalogRevision.query.order_by(AssetTypeCatalogRevision.Version.desc()).limit(20).all()
-    return render_template("catalogs/asset-types.html", segment=get_segment(request), table=table, catalog_history=history)
+    return render_template("catalogs/asset-types.html", segment=get_segment(request), table=table,
+                           catalog_history=_catalog_history('AssetTypesCatalog'))
 
 @blueprint.route('/protocols', methods=['GET'])
 def protocols():
@@ -77,7 +84,7 @@ def protocols():
             table = None
     except:
         table = None
-    return render_template(f"catalogs/protocols.html", segment=get_segment(request), table=table)
+    return render_template(f"catalogs/protocols.html", segment=get_segment(request), table=table, catalog_history=_catalog_history('ProtocolsCatalog'))
 
 @blueprint.route('/methodologies', methods=['GET'])
 def methodologies():
@@ -87,7 +94,7 @@ def methodologies():
             table = None
     except:
         table = None
-    return render_template(f"catalogs/methodologies.html", segment=get_segment(request), table=table)
+    return render_template(f"catalogs/methodologies.html", segment=get_segment(request), table=table, catalog_history=_catalog_history('MethodologyCatalog'))
 
 @blueprint.route('/macm-checks', methods=['GET'])
 def macm_checks():
@@ -97,7 +104,7 @@ def macm_checks():
             table = None
     except:
         table = None
-    return render_template(f"catalogs/macm-checks.html", segment=get_segment(request), table=table)
+    return render_template(f"catalogs/macm-checks.html", segment=get_segment(request), table=table, catalog_history=_catalog_history('MACMChecksCatalog'))
 
 # Helper - Extract current page name from request
 def get_segment(request):

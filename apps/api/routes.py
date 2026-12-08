@@ -351,11 +351,15 @@ def reload_databases():
     database = request.form.get('database')
     try:
         if database:
-            if database == 'AssetTypesCatalog':
-                utils.upload_databases(database, catalog_actor=current_user.username)
-            else:
-                utils.upload_databases(database)
-            return make_response(jsonify({'message': f'Database {database} reloaded'}), 200)
+            utils.upload_databases(database, catalog_actor=current_user.username)
+            message = f'Database {database} reloaded'
+            if database in {'Capec', 'ThreatCatalog', 'ToolCatalog'}:
+                try:
+                    utils.record_catalog_reload_event(database, current_user.username)
+                except Exception:
+                    app.logger.exception('Could not record catalog reload event for %s', database)
+                    message += '; history could not be recorded.'
+            return make_response(jsonify({'message': message}), 200)
         else:
             return make_response(jsonify({'message': 'No database provided'}), 400)
     except Exception as error:
