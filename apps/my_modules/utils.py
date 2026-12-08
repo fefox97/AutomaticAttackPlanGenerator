@@ -1,4 +1,10 @@
 import json
+from io import BytesIO
+
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.table import Table, TableStyleInfo
 import traceback
 from stix2 import FileSystemStore, FileSystemSource
 import os
@@ -492,6 +498,151 @@ class Utils:
 		self.asset_types_catalog_utils = AssetTypesCatalogUtils()
 		self.protocols_catalog_utils = ProtocolsCatalogUtils()
 		self.engine = sqlalchemy.create_engine(Config.SQLALCHEMY_DATABASE_URI)
+
+	# Explicit projections: exporting a catalogue must not expose unrelated fields.
+	@staticmethod
+	def _catalog_workbook_specs():
+		# sheet, model, (Excel column, ORM attribute), table style, column widths
+		return (
+			('Threat Components', ThreatCatalogue, (
+				('TID', 'TID'), ('Asset', 'Asset'), ('Threat', 'Threat'),
+				('Description', 'Description'), ('STRIDE', 'STRIDE'), ('Compromised', 'Compromised'),
+				('PreC', 'PreC'), ('PreI', 'PreI'), ('PreA', 'PreA'), ('PreCondition', 'PreCondition'),
+				('PostC', 'PostC'), ('PostI', 'PostI'), ('PostA', 'PostA'), ('PostCondition', 'PostCondition'),
+				('CapecMeta', None), ('CapecStandard', None), ('CapecDetailed', None),
+				('Commento', 'Commento'), ('EasyOfDiscovery', 'EasyOfDiscovery'), ('EasyOfExploit', 'EasyOfExploit'),
+				('Awareness', 'Awareness'), ('IntrusionDetection', 'IntrusionDetection'),
+				('LossOfConfidentiality', 'LossOfConfidentiality'), ('LossOfIntegrity', 'LossOfIntegrity'),
+				('LossOfAvailability', 'LossOfAvailability'), ('LossOfAccountability', 'LossOfAccountability'),
+			), 'TableStyleMedium2', (11, 19, 27, 50, 11, 20, 11, 11, 11, 11, 15, 11, 11, 15, 16, 16, 16, 38, 19, 17, 15, 21, 25, 26, 24, 25)),
+			('Methodologies', MethodologyCatalogue, (
+				('MID', 'MID'), ('Name', 'Name'), ('AssetType', 'AssetType'),
+				('Description', 'Description'), ('Link', 'Link'),
+			), 'TableStyleMedium9', (12, 38, 18, 35, 44)),
+			('MACMChecks', MacmChecks, (
+				('ID', 'ID'), ('Name', 'Name'), ('Description', 'Description'),
+				('Query', 'Query'), ('Activated', 'Activated'),
+			), 'TableStyleMedium14', (12, 26, 49, 65, 14)),
+			('AssetTypes', AssetTypes, (
+				('ID', 'AssetTypeID'), ('Primary Label', 'PrimaryLabel'), ('Secondary Label', 'SecondaryLabel'),
+				('Name', 'Name'), ('Description', 'Description'), ('Color', 'Color'), ('Ports', 'Ports'),
+			), 'TableStyleMedium3', (11, 14, 16, 26, 104, 13, 17)),
+			('Tools', ToolCatalogue, (
+				('ToolID', 'ToolID'), ('Name', 'Name'), ('CapecID', 'CapecID'), ('CypherQuery', 'CypherQuery'),
+				('Command', 'Command'), ('Description', 'Description'), ('PhaseID', 'PhaseID'),
+				('IsExecutable', 'IsExecutable'), ('ReportParser', 'ReportParser'),
+				('AllowedReportExtensions', 'AllowedReportExtensions'),
+			), 'TableStyleMedium9', (11, 24, 24, 60, 50, 45, 24, 16, 45, 32)),
+			('Pentest Phases', PentestPhases, (
+				('PhaseID', 'PhaseID'), ('PhaseName', 'PhaseName'), ('IsSubPhaseOf', 'IsSubPhaseOf'),
+			), 'TableStyleMedium9', (11, 33, 14)),
+			('ThreatAgentQuestions', ThreatAgentQuestion, (
+				('ID', 'ID'), ('Question', 'Question'), ('Qid', 'Qid'), ('Replies', None),
+			), None, (11, 81, 15, 18)),
+			('ThreatAgentReply', ThreatAgentReply, (
+				('ID', 'ID'), ('Reply', 'Reply'), ('Multiple', 'Multiple'), ('Details', 'Details'),
+			), None, (11, 33, 13, 79)),
+			('ThreatAgentCategory', ThreatAgentCategory, (
+				('ID', 'ID'), ('Category', 'Category'), ('Description', 'Description'),
+				('CommonAction', 'CommonAction'), ('Reply', None), ('Attribute', None),
+			), None, (9, 27, 40, 39, 32, 30)),
+			('ThreatAgentAttribute', ThreatAgentAttribute, (
+				('ID', 'ID'), ('Attribute', 'Attribute'), ('AttributeValue', 'AttributeValue'),
+				('Description', 'Description'), ('Score', 'Score'),
+			), None, (11, 14, 14, 67, 11)),
+			('Protocols', Protocols, (
+				('ProtocolID', 'ProtocolID'), ('Name', 'Name'), ('Extended Name', 'ExtendedName'),
+				('Description', 'Description'), ('Layer', 'ISOLayer'), ('Relationship', 'Relationship'),
+				('Ports', 'Ports'),
+			), 'TableStyleMedium7', (13, 51, 26, 56, 36, 32, 11)),
+		)
+
+	@staticmethod
+	def _catalog_workbook_links():
+		return {
+			'ThreatAgentQuestions': {
+				'Replies': (ThreatAgentQuestionReplies, 'Question_id', 'Reply_id', ThreatAgentReply),
+			},
+			'ThreatAgentCategory': {
+				'Reply': (ThreatAgentReplyCategory, 'Category_id', 'Reply_id', ThreatAgentReply),
+				'Attribute': (ThreatAgentAttributesCategory, 'Category_id', 'Attribute_id', ThreatAgentAttribute),
+			},
+		}
+
+	@staticmethod
+	def _catalog_workbook_add_sheet(workbook, name, headers, rows, style, widths):
+		sheet = workbook.create_sheet(name)
+		sheet.append(headers)
+		for index, width in enumerate(widths, 1):
+			sheet.column_dimensions[get_column_letter(index)].width = width
+		sheet.freeze_panes = 'A2'
+		wrap = {i for i, header in enumerate(headers, 1)
+		        if header in ('Description', 'Details', 'Question', 'Query', 'CommonAction')}
+		for row_number, values in enumerate(rows, 2):
+			sheet.append(values)
+			for cell in sheet[row_number]:
+				if isinstance(cell.value, str):
+					cell.data_type = 's'
+					if cell.column in [i for i, header in enumerate(headers, 1)
+					                   if header in ('Description', 'Details', 'Question', 'Query', 'CommonAction')]:
+						cell.alignment = Alignment(vertical='top', wrap_text=True)
+		if style and sheet.max_row > 1:
+			table = Table(displayName=f'Catalogue_{len(workbook.worksheets)}', ref=sheet.dimensions)
+			table.tableStyleInfo = TableStyleInfo(name=style, showRowStripes=True)
+			sheet.add_table(table)
+		else:
+			sheet.auto_filter.ref = sheet.dimensions
+			for cell in sheet[1]:
+				cell.font = Font(bold=True, color='FFFFFF')
+				cell.fill = PatternFill(fill_type='solid', fgColor='36566F')
+
+	def export_catalog_workbook(self):
+		workbook = Workbook()
+		workbook.remove(workbook.active)
+		relations = self._catalog_workbook_links()
+		for name, model, cols, style, widths in self._catalog_workbook_specs():
+			attributes = [attr for _, attr in cols if attr is not None]
+			projection = [getattr(model, attr) for attr in attributes]
+			by_header = {}
+			for header, (rel, source, target, _) in relations.get(name, {}).items():
+				source_col, target_col = getattr(rel, source), getattr(rel, target)
+				groups = {}
+				for a, b in db.session.query(source_col, target_col).order_by(source_col, target_col):
+					if b is not None:
+						groups.setdefault(a, []).append(b)
+				by_header[header] = groups
+			if name == 'Threat Components':
+				for header, abstraction in (
+					('CapecMeta', 'Meta'),
+					('CapecStandard', 'Standard'),
+					('CapecDetailed', 'Detailed'),
+				):
+					groups = {}
+					capec_rows = (
+						db.session.query(CapecThreatRel.TID, Capec.Capec_ID)
+						.join(Capec, Capec.Capec_ID == CapecThreatRel.Capec_ID)
+						.filter(Capec.Abstraction == abstraction)
+						.order_by(CapecThreatRel.TID, Capec.Capec_ID)
+					)
+					for tid, capec_id in capec_rows:
+						groups.setdefault(tid, []).append(capec_id)
+					by_header[header] = groups
+
+			def rows():
+				for row in db.session.query(*projection).order_by(projection[0]):
+					values = dict(zip(attributes, row))
+					yield [
+						(json.dumps(values[attr], ensure_ascii=False) if isinstance(values[attr], (dict, list)) else values[attr]) if attr is not None else
+						', '.join(map(str, by_header[h].get(row[0], []))) or None
+						for h, attr in cols
+					]
+
+			self._catalog_workbook_add_sheet(workbook, name, [h for h, _ in cols], rows(), style, widths)
+
+		buffer = BytesIO()
+		workbook.save(buffer)
+		buffer.seek(0)
+		return buffer
 
 	def save_dataframe_to_database(self, df: pd.DataFrame, mapper, replace=True):
 		print(f"\nLoading dataframe {mapper.__name__} to database...\n")

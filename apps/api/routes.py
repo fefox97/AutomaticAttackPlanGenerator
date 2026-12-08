@@ -366,6 +366,20 @@ def test():
     response = utils.test_function()
     return make_response(jsonify(response), 200)
 
+@blueprint.route('/catalog_workbook', methods=['GET'])
+@auth_required()
+@roles_required('editor')
+def export_catalog_workbook():
+    response = send_file(
+        utils.export_catalog_workbook(),
+        download_name='pennet-catalogs.xlsx',
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        as_attachment=True,
+    )
+    response.cache_control.no_store = True
+    return response
+
+
 @blueprint.route('/upload_excel', methods=['POST'])
 @auth_required()
 def upload_excel():
