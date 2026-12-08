@@ -1,7 +1,5 @@
 import os
 import datetime
-import hashlib
-from itsdangerous import BadSignature, URLSafeTimedSerializer
 import json
 import traceback
 import uuid
@@ -380,52 +378,6 @@ def export_catalog_workbook():
     )
     response.cache_control.no_store = True
     return response
-
-
-@blueprint.route('/catalog_workbook/import', methods=['POST'])
-@auth_required()
-@roles_required('editor')
-def import_catalog_workbook():
-    upload = request.files.get('file')
-    limit = 5 * 1024 * 1024
-    if not upload or not (upload.filename or '').lower().endswith('.xlsx'):
-        return jsonify(error='Select an .xlsx export from PenNet.'), 400
-    workbook_bytes = upload.stream.read(limit + 1)
-    if len(workbook_bytes) > limit:
-        return jsonify(error='The workbook exceeds the 5 MB limit.'), 413
-
-    serializer = URLSafeTimedSerializer(app.secret_key, salt='pennet-catalogue-import')
-    digest = hashlib.sha256(workbook_bytes).hexdigest()
-    editor_id = current_user.get_id()
-    token = request.form.get('preview_token')
-    revision = None
-    if token:
-        try:
-            preview = serializer.loads(token, max_age=600)
-        except BadSignature:
-            return jsonify(error='The preview expired. Preview the workbook again.'), 409
-        if preview['digest'] != digest or preview['editor'] != editor_id:
-            return jsonify(error='The file or editor has changed. Preview the workbook again.'), 409
-        revision = preview['revision']
-
-    try:
-        summary, current_revision = utils.preview_catalog_workbook_import(
-            workbook_bytes, apply=bool(token), expected=revision
-        )
-    except ValueError as exc:
-        db.session.rollback()
-        return jsonify(error=str(exc)), 400
-    except Exception:
-        db.session.rollback()
-        app.logger.exception('Catalog workbook import failed')
-        return jsonify(error='The import failed. No catalogue changes were saved.'), 500
-
-    if token:
-        return jsonify(summary=summary, applied=True)
-    db.session.rollback()
-    return jsonify(summary=summary, preview_token=serializer.dumps({
-        'editor': editor_id, 'digest': digest, 'revision': current_revision,
-    }))
 
 
 @blueprint.route('/upload_excel', methods=['POST'])

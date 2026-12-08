@@ -104,22 +104,12 @@
                     </li>
                     <li class="list-group-item px-0 border-bottom">
                         <h3 class="h6 mb-1">Catalog Workbook</h3>
-                        <p class="small">Export current database catalogs in one Excel file. Import applies supported edits without deleting missing rows or replacing the original workbook.</p>
+                        <p class="small">Export current database catalogs in one Excel file. Upload Excel and the individual Reload controls below are unchanged.</p>
                         <div class="d-flex flex-wrap gap-2 align-items-start">
                             <a class="btn btn-secondary btn-sm" href="{{ url_for('api_blueprint.export_catalog_workbook') }}">
                                 <i class="fas fa-download" aria-hidden="true"></i> Export Catalogs
                             </a>
-                            <form id="catalogWorkbookForm" class="d-flex flex-wrap gap-2"
-                                  action="{{ url_for('api_blueprint.import_catalog_workbook') }}" method="post" enctype="multipart/form-data">
-                                {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
-                                <label for="catalogWorkbookFile" class="visually-hidden">Catalog Excel file</label>
-                                <input class="form-control form-control-sm w-auto" id="catalogWorkbookFile" name="file" type="file" accept=".xlsx" required>
-                                <button class="btn btn-secondary btn-sm" type="submit">
-                                    <i class="fas fa-upload" aria-hidden="true"></i> Import Catalogs
-                                </button>
-                            </form>
                         </div>
-                        <p class="small mt-2 mb-0" id="catalogWorkbookStatus" role="status"></p>
                     </li>
                     <li class="list-group-item px-0 border-bottom">
                         <div>
