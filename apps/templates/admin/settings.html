@@ -103,15 +103,6 @@
                         </div>
                     </li>
                     <li class="list-group-item px-0 border-bottom">
-                        <h3 class="h6 mb-1">Catalog Workbook</h3>
-                        <p class="small">Export current database catalogs in one Excel file. Upload Excel and the individual Reload controls below are unchanged.</p>
-                        <div class="d-flex flex-wrap gap-2 align-items-start">
-                            <a class="btn btn-secondary btn-sm" href="{{ url_for('api_blueprint.export_catalog_workbook') }}">
-                                <i class="fas fa-download" aria-hidden="true"></i> Export Catalogs
-                            </a>
-                        </div>
-                    </li>
-                    <li class="list-group-item px-0 border-bottom">
                         <div>
                             <h3 class="h6 mb-1">Upload/Download Excel</h3>
                             <p class="small pe-4">Upload/Download the Excel file containing the threats, the methodologies and the tools.</p>
@@ -125,6 +116,9 @@
                                 <i class="fas fa-download"></i>
                                 Download
                             </button>
+                            <a class="btn btn-outline-secondary" href="{{ url_for('api_blueprint.export_catalog_workbook') }}">
+                                <i class="fas fa-file-excel" aria-hidden="true"></i> Export from Database
+                            </a>
                         </div>
                         <div class="input-group mb-3">
                             <input type="file" class="form-control" id="excelFile" aria-describedby="uploadExcel" aria-label="Upload">
