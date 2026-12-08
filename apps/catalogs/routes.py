@@ -3,7 +3,7 @@
 from apps.catalogs import blueprint
 from flask import request
 from flask import current_app as app
-from apps.databases.models import AssetTypeCatalogRevision, AssetTypes, CatalogRevision, Capec, MacmChecks, MethodologyCatalogue, Protocols, ThreatCatalogue, \
+from apps.databases.models import AssetTypes, CatalogRevision, Capec, MacmChecks, MethodologyCatalogue, Protocols, ThreatCatalogue, \
     ToolCatalogue
 
 from flask_security import auth_required, current_user
@@ -14,8 +14,6 @@ def _catalog_history(catalog):
     if not current_user.is_authenticated or not (current_user.has_role('editor') or current_user.has_role('admin')):
         return None
     history = CatalogRevision.query.filter_by(Catalog=catalog).order_by(CatalogRevision.Version.desc()).limit(20).all()
-    if not history and catalog == 'AssetTypesCatalog':
-        return AssetTypeCatalogRevision.query.order_by(AssetTypeCatalogRevision.Version.desc()).limit(20).all()
     return history
 
 

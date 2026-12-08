@@ -20,7 +20,7 @@ from neo4j import GraphDatabase
 import sqlalchemy
 from sqlalchemy import inspect, func, text
 from sqlalchemy.orm import sessionmaker
-from apps.databases.models import App, AssetTypeCatalogRevision, AssetTypes, CatalogRevision, MacmChecks, MethodologyCatalogue, MethodologyView, PentestPhases, Protocols, Settings, ThreatAgentAttribute, ThreatAgentAttributesCategory, ThreatAgentCategory, ThreatAgentQuestion, ThreatAgentQuestionReplies, ThreatAgentReply, ThreatAgentReplyCategory, ThreatCatalogue, Capec, CapecThreatRel, ThreatModel, ToolCatalogue, CapecToolRel, Macm, AttackView, Attack, MacmUser, ToolPhaseRel, ThreatAgentRiskScores, StrideImpactRecord, RiskRecord
+from apps.databases.models import App, AssetTypes, CatalogRevision, MacmChecks, MethodologyCatalogue, MethodologyView, PentestPhases, Protocols, Settings, ThreatAgentAttribute, ThreatAgentAttributesCategory, ThreatAgentCategory, ThreatAgentQuestion, ThreatAgentQuestionReplies, ThreatAgentReply, ThreatAgentReplyCategory, ThreatCatalogue, Capec, CapecThreatRel, ThreatModel, ToolCatalogue, CapecToolRel, Macm, AttackView, Attack, MacmUser, ToolPhaseRel, ThreatAgentRiskScores, StrideImpactRecord, RiskRecord
 from flask_login import current_user
 from apps.config import Config
 from apps import db
@@ -878,15 +878,6 @@ class Utils:
 			last = db.session.query(CatalogRevision).filter_by(Catalog=catalog).order_by(
 				CatalogRevision.Version.desc()
 			).with_for_update().first()
-			if last is None and catalog == 'AssetTypesCatalog':
-				# Keep earlier pilot revisions and timestamps when moving to the shared table.
-				for old in db.session.query(AssetTypeCatalogRevision).order_by(
-					AssetTypeCatalogRevision.Version
-				).with_for_update():
-					last = CatalogRevision(Catalog=catalog, Version=old.Version, RecordedAt=old.RecordedAt,
-					                       Actor=old.Actor, Source=old.Source, Changes=old.Changes,
-					                       Snapshot={'AssetTypes': old.Snapshot})
-					db.session.add(last)
 			version = last.Version if last else 0
 
 			def record(snapshot, previous, source, who):
