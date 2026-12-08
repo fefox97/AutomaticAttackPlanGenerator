@@ -60,11 +60,18 @@
           <img class="avatar rounded-circle bg-secondary inverted" alt="Image placeholder" src="{{ config.ASSETS_ROOT }}/img/illustrations/user-profile.svg">
         </div>
         <div class="d-block">
-          <h2 class="h5 mb-3">Hi, {{ current_user }}</h2>
-          <a href="/page-sign-in.html" class="btn btn-secondary btn-sm d-inline-flex align-items-center">
-            <svg class="icon icon-xxs me-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path></svg>            
-            Sign Out
-          </a>
+          {% if current_user.is_authenticated %}
+            <h2 class="h5 mb-3">Hi, {{ current_user.username }}</h2>
+            <a href="{{ url_for_security('logout') }}" class="btn btn-secondary btn-sm d-inline-flex align-items-center">
+              <svg class="icon icon-xxs me-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path></svg>
+              Sign Out
+            </a>
+          {% else %}
+            <a href="{{ url_for_security('login') }}" class="btn btn-secondary btn-sm d-inline-flex align-items-center">
+              <i class="fas fa-sign-in-alt me-1" aria-hidden="true"></i>
+              Sign In
+            </a>
+          {% endif %}
         </div>
       </div>
       <div class="collapse-close d-md-none">
