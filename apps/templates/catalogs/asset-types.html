@@ -45,7 +45,7 @@
                             <td>{{ revision.Version }}</td>
                             <td>{{ revision.RecordedAt.strftime('%Y-%m-%d %H:%M') }}</td>
                             <td>{{ {'baseline': 'Starting catalog', 'outside_reload': 'Changes outside Reload', 'reload': 'Reload'}.get(revision.Source, revision.Source) }}</td>
-                            <td>{{ revision.Actor or 'Not recorded' }}</td>
+                            <td>{{ 'System' if revision.Source == 'baseline' else (revision.Actor or 'Not recorded') }}</td>
                             <td>
                                 <details>
                                     <summary>{{ revision.Changes.added|length }} added, {{ revision.Changes.updated|length }} updated, {{ revision.Changes.removed|length }} removed</summary>
