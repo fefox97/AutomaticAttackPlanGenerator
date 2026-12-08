@@ -1,4 +1,13 @@
 import json
+import hashlib
+from io import BytesIO
+from zipfile import BadZipFile, ZipFile
+
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+from openpyxl.utils.exceptions import InvalidFileException
+from openpyxl.worksheet.table import Table, TableStyleInfo
 import traceback
 from stix2 import FileSystemStore, FileSystemSource
 import os
@@ -492,6 +501,249 @@ class Utils:
 		self.asset_types_catalog_utils = AssetTypesCatalogUtils()
 		self.protocols_catalog_utils = ProtocolsCatalogUtils()
 		self.engine = sqlalchemy.create_engine(Config.SQLALCHEMY_DATABASE_URI)
+
+	# Explicit projections: exporting a catalogue must not expose unrelated fields.
+	@staticmethod
+	def _catalog_workbook_specs():
+		# sheet, model, (Excel column, ORM attribute), table style, column widths, writable
+		return (
+			('Threat Components', ThreatCatalogue, (
+				('TID', 'TID'), ('Asset', 'Asset'), ('Threat', 'Threat'),
+				('Description', 'Description'), ('STRIDE', 'STRIDE'),
+			), 'TableStyleMedium2', (11, 19, 27, 50, 21), False),
+			('Methodologies', MethodologyCatalogue, (
+				('MID', 'MID'), ('Name', 'Name'), ('AssetType', 'AssetType'),
+				('Description', 'Description'), ('Link', 'Link'),
+			), 'TableStyleMedium9', (12, 38, 18, 35, 44), True),
+			('MACMChecks', MacmChecks, (
+				('ID', 'ID'), ('Name', 'Name'), ('Description', 'Description'),
+				('Query', 'Query'), ('Activated', 'Activated'),
+			), 'TableStyleMedium14', (12, 26, 49, 65, 14), False),
+			('AssetTypes', AssetTypes, (
+				('ID', 'AssetTypeID'), ('Primary Label', 'PrimaryLabel'), ('Secondary Label', 'SecondaryLabel'),
+				('Name', 'Name'), ('Description', 'Description'), ('Color', 'Color'), ('Ports', 'Ports'),
+			), 'TableStyleMedium3', (11, 14, 16, 26, 104, 13, 17), True),
+			('Tools', ToolCatalogue, (
+				('ToolID', 'ToolID'), ('Name', 'Name'), ('Description', 'Description'),
+			), 'TableStyleMedium9', (11, 18, 38), False),
+			('Pentest Phases', PentestPhases, (
+				('PhaseID', 'PhaseID'), ('PhaseName', 'PhaseName'), ('IsSubPhaseOf', 'IsSubPhaseOf'),
+			), 'TableStyleMedium9', (11, 33, 14), False),
+			('ThreatAgentQuestions', ThreatAgentQuestion, (
+				('ID', 'ID'), ('Question', 'Question'), ('Qid', 'Qid'), ('Replies', None),
+			), None, (11, 81, 15, 18), True),
+			('ThreatAgentReply', ThreatAgentReply, (
+				('ID', 'ID'), ('Reply', 'Reply'), ('Multiple', 'Multiple'), ('Details', 'Details'),
+			), None, (11, 33, 13, 79), True),
+			('ThreatAgentCategory', ThreatAgentCategory, (
+				('ID', 'ID'), ('Category', 'Category'), ('Description', 'Description'),
+				('CommonAction', 'CommonAction'), ('Reply', None), ('Attribute', None),
+			), None, (9, 27, 40, 39, 32, 30), True),
+			('ThreatAgentAttribute', ThreatAgentAttribute, (
+				('ID', 'ID'), ('Attribute', 'Attribute'), ('AttributeValue', 'AttributeValue'),
+				('Description', 'Description'), ('Score', 'Score'),
+			), None, (11, 14, 14, 67, 11), True),
+			('Protocols', Protocols, (
+				('ProtocolID', 'ProtocolID'), ('Name', 'Name'), ('Extended Name', 'ExtendedName'),
+				('Description', 'Description'), ('Layer', 'ISOLayer'), ('Relationship', 'Relationship'),
+				('Ports', 'Ports'),
+			), 'TableStyleMedium7', (13, 51, 26, 56, 36, 32, 11), True),
+		)
+
+	@staticmethod
+	def _catalog_workbook_links():
+		return {
+			'ThreatAgentQuestions': {
+				'Replies': (ThreatAgentQuestionReplies, 'Question_id', 'Reply_id', ThreatAgentReply),
+			},
+			'ThreatAgentCategory': {
+				'Reply': (ThreatAgentReplyCategory, 'Category_id', 'Reply_id', ThreatAgentReply),
+				'Attribute': (ThreatAgentAttributesCategory, 'Category_id', 'Attribute_id', ThreatAgentAttribute),
+			},
+		}
+
+	@staticmethod
+	def _catalog_workbook_add_sheet(workbook, name, headers, rows, style, widths):
+		sheet = workbook.create_sheet(name)
+		sheet.append(headers)
+		for index, width in enumerate(widths, 1):
+			sheet.column_dimensions[get_column_letter(index)].width = width
+		sheet.freeze_panes = 'A2'
+		wrap = {i for i, header in enumerate(headers, 1)
+		        if header in ('Description', 'Details', 'Question', 'Query', 'CommonAction')}
+		for row_number, values in enumerate(rows, 2):
+			sheet.append(values)
+			for cell in sheet[row_number]:
+				if isinstance(cell.value, str):
+					cell.data_type = 's'
+					if cell.column in [i for i, header in enumerate(headers, 1)
+					                   if header in ('Description', 'Details', 'Question', 'Query', 'CommonAction')]:
+						cell.alignment = Alignment(vertical='top', wrap_text=True)
+		if style and sheet.max_row > 1:
+			table = Table(displayName=f'Catalogue_{len(workbook.worksheets)}', ref=sheet.dimensions)
+			table.tableStyleInfo = TableStyleInfo(name=style, showRowStripes=True)
+			sheet.add_table(table)
+		else:
+			sheet.auto_filter.ref = sheet.dimensions
+			for cell in sheet[1]:
+				cell.font = Font(bold=True, color='FFFFFF')
+				cell.fill = PatternFill(fill_type='solid', fgColor='36566F')
+
+	def export_catalog_workbook(self):
+		workbook = Workbook()
+		workbook.remove(workbook.active)
+		relations = self._catalog_workbook_links()
+		for name, model, cols, style, widths, _ in self._catalog_workbook_specs():
+			attributes = [attr for _, attr in cols if attr is not None]
+			projection = [getattr(model, attr) for attr in attributes]
+			by_header = {}
+			for header, (rel, source, target, _) in relations.get(name, {}).items():
+				source_col, target_col = getattr(rel, source), getattr(rel, target)
+				groups = {}
+				for a, b in db.session.query(source_col, target_col).order_by(source_col, target_col):
+					if b is not None:
+						groups.setdefault(a, []).append(b)
+				by_header[header] = groups
+
+			def rows():
+				for row in db.session.query(*projection).order_by(projection[0]):
+					values = dict(zip(attributes, row))
+					yield [
+						values[attr] if attr is not None else
+						', '.join(map(str, by_header[h].get(row[0], []))) or None
+						for h, attr in cols
+					]
+
+			self._catalog_workbook_add_sheet(workbook, name, [h for h, _ in cols], rows(), style, widths)
+
+		self._catalog_workbook_add_sheet(workbook, 'Export Notes', ['Scope', 'Details'], [
+			('Importable', 'AssetTypes, Protocols, Methodologies and the four ThreatAgent sheets.'),
+			('Read-only', 'MACMChecks, Threat Components (descriptive columns), Tools (descriptive columns), Pentest Phases.'),
+			('Not included', 'Threat Protocols, Threats, Relationships and the original pivot are not reproduced.'),
+			('Import', 'Use Import Catalogs in Settings, not Upload Excel. Missing rows do not delete data.'),
+		], None, (22, 105))
+		buffer = BytesIO()
+		workbook.save(buffer)
+		buffer.seek(0)
+		return buffer
+
+	@staticmethod
+	def _catalog_import_value(value, column, location):
+		if value is None:
+			if not column.nullable:
+				raise ValueError(f'{location}: required value missing.')
+			return None
+		expected = column.type.python_type
+		if expected is str:
+			if not isinstance(value, str):
+				raise ValueError(f'{location}: expected text.')
+		elif expected is int:
+			if type(value) is not int or not -(2 ** 31) <= value < 2 ** 31:
+				raise ValueError(f'{location}: expected a valid integer.')
+		else:
+			raise ValueError(f'{location}: unsupported type.')
+		return value
+
+	def preview_catalog_workbook_import(self, workbook_bytes, apply=False, expected=None):
+		# Read data only, no macros, links or formulas. Reject oversized archives before parsing.
+		try:
+			with ZipFile(BytesIO(workbook_bytes)) as archive:
+				if len(archive.infolist()) > 100 or sum(e.file_size for e in archive.infolist()) > 40_000_000:
+					raise ValueError('The workbook expands beyond the import limit.')
+			workbook = load_workbook(BytesIO(workbook_bytes), read_only=True, keep_links=False)
+		except (BadZipFile, InvalidFileException, KeyError, OSError) as exc:
+			raise ValueError('Select a valid .xlsx workbook.') from exc
+
+		links = self._catalog_workbook_links()
+		summary, plan, fingerprint = {}, [], []
+		try:
+			for name, model, cols, _, _, writable in self._catalog_workbook_specs():
+				if not writable or name not in workbook.sheetnames:
+					continue
+				sheet = workbook[name]
+				headers = [header for header, _ in cols]
+				if sheet.max_row is None or sheet.max_row > 20001 or sheet.max_column != len(headers):
+					raise ValueError(f'{name}: unexpected size or columns.')
+				actual = [cell.value for cell in next(sheet.iter_rows(max_row=1))]
+				if len(set(actual)) != len(headers) or set(actual) != set(headers):
+					raise ValueError(f'{name}: unexpected column names.')
+				index = {header: actual.index(header) for header in headers}
+				key_attr = cols[0][1]
+				touched = set()
+				summary[name] = {'added': 0, 'updated': 0}
+				for number, cells in enumerate(sheet.iter_rows(min_row=2), 2):
+					if all(cell.value is None for cell in cells):
+						continue
+					if any(cell.data_type == 'f' for cell in cells):
+						raise ValueError(f'{name}, row {number}: formulas are not allowed.')
+					values, child_ids = {}, {}
+					for header, attr in cols:
+						value = cells[index[header]].value
+						loc = f'{name}, row {number}, {header}'
+						if attr is not None:
+							values[attr] = self._catalog_import_value(
+								value, model.__table__.columns[attr], loc
+							)
+							continue
+						pieces = [] if value is None else str(value).split(',')
+						try:
+							ids = [int(x.strip()) for x in pieces]
+						except ValueError as exc:
+							raise ValueError(f'{loc}: expected comma-separated IDs.') from exc
+						if len(set(ids)) != len(ids) or any(x < 0 or x >= 2 ** 31 for x in ids):
+							raise ValueError(f'{loc}: invalid or duplicate linked IDs.')
+						child_ids[header] = sorted(ids)
+
+					key = values[key_attr]
+					if key < 0 or key in touched:
+						raise ValueError(f'{name}, row {number}: invalid or duplicate ID.')
+					touched.add(key)
+					obj = db.session.get(model, key, with_for_update=apply)
+					old_values = None if obj is None else {attr: getattr(obj, attr) for attr in values}
+					old_links = {}
+					for header, (rel, source, target, _) in links.get(name, {}).items():
+						source_col, target_col = getattr(rel, source), getattr(rel, target)
+						old_links[header] = sorted(
+							x for (x,) in db.session.query(target_col).filter(source_col == key)
+							if x is not None
+						)
+					# Compare the current state again when the editor confirms the preview.
+					fingerprint.append((name, key, old_values, old_links))
+					if old_values != values or old_links != child_ids:
+						plan.append((name, model, obj, key, values, child_ids))
+						summary[name]['added' if obj is None else 'updated'] += 1
+		finally:
+			workbook.close()
+
+		if not summary:
+			raise ValueError('No supported catalogue sheets were found.')
+		pending_keys = {(model, key) for _, model, _, key, _, _ in plan}
+		for name, _, _, _, _, child_ids in plan:
+			for header, ids in child_ids.items():
+				target_model = links[name][header][3]
+				for key in ids:
+					if (target_model, key) not in pending_keys and db.session.get(target_model, key) is None:
+						raise ValueError(f'{name}, {header}: linked ID {key} does not exist.')
+
+		revision = hashlib.sha256(json.dumps(fingerprint, sort_keys=True).encode()).hexdigest()
+		if apply:
+			if revision != expected:
+				raise ValueError('The catalogues changed since the preview. Preview the file again.')
+			for _, model, obj, _, values, _ in plan:
+				if obj is None:
+					db.session.add(model(**values))
+				else:
+					for attr, value in values.items():
+						setattr(obj, attr, value)
+			db.session.flush()
+			for name, _, _, key, _, child_ids in plan:
+				for header, ids in child_ids.items():
+					rel, source, target, _ = links[name][header]
+					db.session.query(rel).filter(getattr(rel, source) == key).delete(synchronize_session=False)
+					for linked_id in ids:
+						db.session.add(rel(**{source: key, target: linked_id}))
+			db.session.commit()
+		return summary, revision
 
 	def save_dataframe_to_database(self, df: pd.DataFrame, mapper, replace=True):
 		print(f"\nLoading dataframe {mapper.__name__} to database...\n")
