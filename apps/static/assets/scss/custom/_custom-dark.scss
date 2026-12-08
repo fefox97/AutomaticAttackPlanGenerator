@@ -33,6 +33,12 @@ $color-mode-type: data;
         color: $table-color-dark !important;
     }
 
+    // Match the table where FixedColumns covers the vertical scrollbar gutter.
+    .dt-scroll .dtfc-top-blocker,
+    .dt-scroll .dtfc-bottom-blocker {
+        background-color: $table-bg-dark;
+    }
+
     .form-control {
         background-color: $form-control-bg-dark !important;
         color: $form-control-color-dark !important;

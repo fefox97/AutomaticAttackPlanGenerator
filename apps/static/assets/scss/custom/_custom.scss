@@ -323,6 +323,29 @@ pre[class*=language-]{
 .sidebar {
     .sidebar-inner {
         height: 100vh;
+        // Keep the gutter stable while showing the thumb only during scroll.
+        --sidebar-scroll-thumb: transparent;
+        scrollbar-width: thin;
+        scrollbar-color: var(--sidebar-scroll-thumb) transparent;
+
+        &.is-scrolling {
+            --sidebar-scroll-thumb: rgba(255, 255, 255, 0.55);
+        }
+
+        &::-webkit-scrollbar {
+            width: 7px;
+            height: 7px;
+        }
+
+        &::-webkit-scrollbar-thumb {
+            background-color: var(--sidebar-scroll-thumb);
+            border-radius: 999px;
+        }
+
+        &::-webkit-scrollbar-track,
+        &::-webkit-scrollbar-corner {
+            background-color: transparent;
+        }
     }
     .nav {
         white-space: normal !important;
