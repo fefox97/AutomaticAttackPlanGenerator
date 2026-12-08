@@ -51,6 +51,18 @@ d.addEventListener("DOMContentLoaded", function(event) {
     };
 
     var sidebar = document.getElementById('sidebarMenu')
+    const sidebarScroller = sidebar?.querySelector('.sidebar-inner');
+    if (sidebarScroller) {
+        let sidebarScrollTimeout;
+        sidebarScroller.addEventListener('scroll', () => {
+            sidebarScroller.classList.add('is-scrolling');
+            clearTimeout(sidebarScrollTimeout);
+            sidebarScrollTimeout = setTimeout(() => {
+                sidebarScroller.classList.remove('is-scrolling');
+            }, 200);
+        }, { passive: true });
+    }
+
     if(sidebar && d.body.clientWidth < breakpoints.lg) {
         sidebar.addEventListener('shown.bs.collapse', function () {
             // document.querySelector('body').style.position = 'fixed';
