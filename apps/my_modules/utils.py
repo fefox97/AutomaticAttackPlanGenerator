@@ -509,11 +509,12 @@ class Utils:
 				('Description', 'Description'), ('STRIDE', 'STRIDE'), ('Compromised', 'Compromised'),
 				('PreC', 'PreC'), ('PreI', 'PreI'), ('PreA', 'PreA'), ('PreCondition', 'PreCondition'),
 				('PostC', 'PostC'), ('PostI', 'PostI'), ('PostA', 'PostA'), ('PostCondition', 'PostCondition'),
+				('CapecMeta', None), ('CapecStandard', None), ('CapecDetailed', None),
 				('Commento', 'Commento'), ('EasyOfDiscovery', 'EasyOfDiscovery'), ('EasyOfExploit', 'EasyOfExploit'),
 				('Awareness', 'Awareness'), ('IntrusionDetection', 'IntrusionDetection'),
 				('LossOfConfidentiality', 'LossOfConfidentiality'), ('LossOfIntegrity', 'LossOfIntegrity'),
 				('LossOfAvailability', 'LossOfAvailability'), ('LossOfAccountability', 'LossOfAccountability'),
-			), 'TableStyleMedium2', (11, 19, 27, 50, 11, 20, 11, 11, 11, 11, 15, 11, 11, 15, 38, 19, 17, 15, 21, 25, 26, 24, 25)),
+			), 'TableStyleMedium2', (11, 19, 27, 50, 11, 20, 11, 11, 11, 11, 15, 11, 11, 15, 16, 16, 16, 38, 19, 17, 15, 21, 25, 26, 24, 25)),
 			('Methodologies', MethodologyCatalogue, (
 				('MID', 'MID'), ('Name', 'Name'), ('AssetType', 'AssetType'),
 				('Description', 'Description'), ('Link', 'Link'),
@@ -610,6 +611,22 @@ class Utils:
 					if b is not None:
 						groups.setdefault(a, []).append(b)
 				by_header[header] = groups
+			if name == 'Threat Components':
+				for header, abstraction in (
+					('CapecMeta', 'Meta'),
+					('CapecStandard', 'Standard'),
+					('CapecDetailed', 'Detailed'),
+				):
+					groups = {}
+					capec_rows = (
+						db.session.query(CapecThreatRel.TID, Capec.Capec_ID)
+						.join(Capec, Capec.Capec_ID == CapecThreatRel.Capec_ID)
+						.filter(Capec.Abstraction == abstraction)
+						.order_by(CapecThreatRel.TID, Capec.Capec_ID)
+					)
+					for tid, capec_id in capec_rows:
+						groups.setdefault(tid, []).append(capec_id)
+					by_header[header] = groups
 
 			def rows():
 				for row in db.session.query(*projection).order_by(projection[0]):
