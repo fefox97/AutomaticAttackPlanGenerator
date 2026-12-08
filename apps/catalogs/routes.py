@@ -1,12 +1,13 @@
 
 
 from apps.catalogs import blueprint
-from flask import request
+from apps.catalogs.excel_export import asset_types_workbook
+from flask import request, send_file
 from flask import current_app as app
 from apps.databases.models import AssetTypes, Capec, MacmChecks, MethodologyCatalogue, Protocols, ThreatCatalogue, \
     ToolCatalogue
 
-from flask_security import auth_required
+from flask_security import auth_required, roles_required
 
 from apps import render_template
 
@@ -55,6 +56,21 @@ def tools():
     except:
         table = None
     return render_template(f"catalogs/tools.html", segment=get_segment(request), table=table)
+
+@blueprint.route('/asset-types/export.xlsx', methods=['GET'])
+@auth_required()
+@roles_required('editor')
+def export_asset_types():
+    rows = AssetTypes.query.order_by(AssetTypes.AssetTypeID).yield_per(500)
+    response = send_file(
+        asset_types_workbook(rows),
+        download_name='asset-types.xlsx',
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        as_attachment=True,
+    )
+    response.cache_control.no_store = True
+    return response
+
 
 @blueprint.route('/asset-types', methods=['GET'])
 def asset_types():
