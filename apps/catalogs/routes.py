@@ -3,10 +3,10 @@
 from apps.catalogs import blueprint
 from flask import request
 from flask import current_app as app
-from apps.databases.models import AssetTypes, Capec, MacmChecks, MethodologyCatalogue, Protocols, ThreatCatalogue, \
+from apps.databases.models import AssetTypeCatalogRevision, AssetTypes, Capec, MacmChecks, MethodologyCatalogue, Protocols, ThreatCatalogue, \
     ToolCatalogue
 
-from flask_security import auth_required
+from flask_security import auth_required, current_user
 
 from apps import render_template
 
@@ -64,7 +64,10 @@ def asset_types():
             table = None
     except:
         table = None
-    return render_template(f"catalogs/asset-types.html", segment=get_segment(request), table=table)
+    history = None
+    if current_user.is_authenticated and (current_user.has_role('editor') or current_user.has_role('admin')):
+        history = AssetTypeCatalogRevision.query.order_by(AssetTypeCatalogRevision.Version.desc()).limit(20).all()
+    return render_template("catalogs/asset-types.html", segment=get_segment(request), table=table, catalog_history=history)
 
 @blueprint.route('/protocols', methods=['GET'])
 def protocols():

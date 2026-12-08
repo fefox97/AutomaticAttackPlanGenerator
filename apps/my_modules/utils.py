@@ -20,7 +20,7 @@ from neo4j import GraphDatabase
 import sqlalchemy
 from sqlalchemy import inspect, func, text
 from sqlalchemy.orm import sessionmaker
-from apps.databases.models import App, AssetTypes, MacmChecks, MethodologyCatalogue, MethodologyView, PentestPhases, Protocols, Settings, ThreatAgentAttribute, ThreatAgentAttributesCategory, ThreatAgentCategory, ThreatAgentQuestion, ThreatAgentQuestionReplies, ThreatAgentReply, ThreatAgentReplyCategory, ThreatCatalogue, Capec, CapecThreatRel, ThreatModel, ToolCatalogue, CapecToolRel, Macm, AttackView, Attack, MacmUser, ToolPhaseRel, ThreatAgentRiskScores, StrideImpactRecord, RiskRecord
+from apps.databases.models import App, AssetTypeCatalogRevision, AssetTypes, MacmChecks, MethodologyCatalogue, MethodologyView, PentestPhases, Protocols, Settings, ThreatAgentAttribute, ThreatAgentAttributesCategory, ThreatAgentCategory, ThreatAgentQuestion, ThreatAgentQuestionReplies, ThreatAgentReply, ThreatAgentReplyCategory, ThreatCatalogue, Capec, CapecThreatRel, ThreatModel, ToolCatalogue, CapecToolRel, Macm, AttackView, Attack, MacmUser, ToolPhaseRel, ThreatAgentRiskScores, StrideImpactRecord, RiskRecord
 from flask_login import current_user
 from apps.config import Config
 from apps import db
@@ -741,7 +741,103 @@ class Utils:
 		relations_df.index.name = 'ID'
 		return relations_df
 
-	def upload_databases(self, database, app_name=None, neo4j_db='macm'):
+	@staticmethod
+	def _asset_types_records(frame):
+		columns = tuple(column.name for column in AssetTypes.__table__.columns)
+		if frame.empty:
+			raise ValueError("The AssetTypes sheet is empty; the catalogue was not changed.")
+		if 'AssetTypeID' not in frame or 'Name' not in frame:
+			raise ValueError("The AssetTypes sheet must contain ID and Name.")
+
+		records, seen = [], set()
+		for ordinal, row in enumerate(frame.to_dict(orient='records'), 2):
+			raw_id = row['AssetTypeID']
+			try:
+				id_text = str(raw_id).strip()
+				# Excel/pandas can represent integral IDs as floating point values.
+				match = re.fullmatch(r'([0-9]+)(?:\.0+)?', id_text)
+				if match is None:
+					raise ValueError
+				key = int(match.group(1))
+			except (TypeError, ValueError) as exc:
+				raise ValueError(f'AssetTypes row {ordinal}: ID must be an integer.') from exc
+			if key < 1 or key > 2 ** 31 - 1 or key in seen:
+				raise ValueError(f'AssetTypes row {ordinal}: invalid or duplicate ID {key}.')
+			seen.add(key)
+			record = {'AssetTypeID': key}
+			for column in columns:
+				if column == 'AssetTypeID':
+					continue
+				value = row.get(column)
+				if value is None or pd.isna(value):
+					value = None
+				elif not isinstance(value, str):
+					value = str(int(value)) if isinstance(value, (float, np.floating)) and value.is_integer() else str(value)
+				record[column] = value
+			if not record['Name'] or not record['Name'].strip():
+				raise ValueError(f'AssetTypes row {ordinal}: Name is required.')
+			records.append(record)
+		return sorted(records, key=lambda row: row['AssetTypeID'])
+
+	@staticmethod
+	def _asset_type_changes(before, after):
+		left = {row['AssetTypeID']: row for row in before}
+		right = {row['AssetTypeID']: row for row in after}
+
+		def label(row):
+			return {'id': row['AssetTypeID'], 'name': row['Name']}
+
+		return {
+			'added': [label(right[key]) for key in sorted(right.keys() - left.keys())],
+			'removed': [label(left[key]) for key in sorted(left.keys() - right.keys())],
+			'updated': [
+				{**label(right[key]), 'fields': [
+					column for column in right[key] if left[key].get(column) != right[key][column]
+				]}
+				for key in sorted(left.keys() & right.keys()) if left[key] != right[key]
+			],
+		}
+
+	def reload_versioned_asset_types(self, frame, actor=None):
+		# Validate everything before any write. Catalogue and history use the same transaction.
+		incoming = self._asset_types_records(frame)
+		columns = [getattr(AssetTypes, column.name) for column in AssetTypes.__table__.columns]
+		try:
+			live = [
+				dict(zip((column.key for column in columns), row))
+				for row in db.session.query(*columns).order_by(AssetTypes.AssetTypeID).with_for_update()
+			]
+			last = db.session.query(AssetTypeCatalogRevision).order_by(
+				AssetTypeCatalogRevision.Version.desc()
+			).with_for_update().first()
+			version = last.Version if last else 0
+
+			def record(snapshot, previous, source, who):
+				nonlocal version
+				version += 1
+				db.session.add(AssetTypeCatalogRevision(
+					Version=version, Snapshot=snapshot, Actor=who, Source=source,
+					Changes=self._asset_type_changes(previous, snapshot),
+				))
+				# Reserve the unique revision number before replacing any catalogue rows.
+				db.session.flush()
+
+			if last is None:
+				record(live, [], 'baseline', None)
+			elif last.Snapshot != live:
+				# Do not attribute edits made outside this workflow to the current editor.
+				record(live, last.Snapshot, 'outside_reload', None)
+			if incoming != live:
+				record(incoming, live, 'reload', actor)
+				db.session.query(AssetTypes).delete(synchronize_session=False)
+				db.session.bulk_insert_mappings(AssetTypes, incoming, render_nulls=True)
+			db.session.commit()
+			return version
+		except Exception:
+			db.session.rollback()
+			raise
+
+	def upload_databases(self, database, app_name=None, neo4j_db='macm', catalog_actor=None):
 		if database == 'Capec':
 			attack_pattern_df = self.attack_pattern_utils.load_attack_patterns()
 			self.save_dataframe_to_database(attack_pattern_df, Capec)
@@ -767,7 +863,7 @@ class Utils:
 			self.save_dataframe_to_database(macm_checks_catalog_df, MacmChecks)
 		elif database == 'AssetTypesCatalog':
 			asset_types_catalog_df = self.asset_types_catalog_utils.load_asset_types_catalog()
-			self.save_dataframe_to_database(asset_types_catalog_df, AssetTypes)
+			self.reload_versioned_asset_types(asset_types_catalog_df, actor=catalog_actor)
 		elif database == 'ProtocolsCatalog':
 			protocols_catalog_df = self.protocols_catalog_utils.load_protocols_catalog()
 			self.save_dataframe_to_database(protocols_catalog_df, Protocols)

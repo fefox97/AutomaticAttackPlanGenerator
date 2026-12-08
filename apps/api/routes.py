@@ -351,7 +351,10 @@ def reload_databases():
     database = request.form.get('database')
     try:
         if database:
-            utils.upload_databases(database)
+            if database == 'AssetTypesCatalog':
+                utils.upload_databases(database, catalog_actor=current_user.username)
+            else:
+                utils.upload_databases(database)
             return make_response(jsonify({'message': f'Database {database} reloaded'}), 200)
         else:
             return make_response(jsonify({'message': 'No database provided'}), 400)
