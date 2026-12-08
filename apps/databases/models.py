@@ -88,6 +88,18 @@ class PentestPhases(db.Model):
     def __repr__(self):
         return str(self.PhaseID)
 
+class CatalogRevision(db.Model):
+    __tablename__ = 'CatalogRevisions'
+
+    Catalog = db.Column(db.String(48), primary_key=True)
+    Version = db.Column(db.Integer, primary_key=True, autoincrement=False)
+    RecordedAt = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    Actor = db.Column(db.String(128), nullable=True)
+    Source = db.Column(db.String(24), nullable=False)
+    Snapshot = db.Column(db.JSON, nullable=True)
+    Changes = db.Column(db.JSON, nullable=False)
+
+
 class AssetTypes(db.Model):
     
     __tablename__ = 'AssetTypes'

@@ -1,0 +1,42 @@
+    {% if catalog_history is not none %}
+    <details class="card border-0 shadow mb-4 p-3">
+        <summary class="h6 mb-0">Catalog history{% if catalog_history %} · Version {{ catalog_history[0].Version }}{% endif %}</summary>
+        <div class="mt-3">
+            <p class="small text-muted">Latest 20 versions. Versioned catalogues record their starting state at the first successful Reload. Changes made outside Reload are detected at the next Reload without assigning an editor. CAPEC, Threat Catalogue and Tools track descriptive fields only.</p>
+            {% if catalog_history %}
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                    <thead><tr><th>Version</th><th>Recorded (UTC)</th><th>Source</th><th>Editor</th><th>Changes</th></tr></thead>
+                    <tbody>
+                    {% for revision in catalog_history %}
+                        <tr>
+                            <td>{{ revision.Version }}</td>
+                            <td>{{ revision.RecordedAt.strftime('%Y-%m-%d %H:%M') }}</td>
+                            <td>{{ {'baseline': 'Starting catalog', 'outside_reload': 'Changes outside Reload', 'reload': 'Reload', 'reload_event': 'Reload', 'descriptive_reload': 'Reload (descriptive fields)'}.get(revision.Source, revision.Source) }}</td>
+                            <td>{{ 'System' if revision.Source == 'baseline' else (revision.Actor or 'Not recorded') }}</td>
+                            <td>
+                                {% if revision.Source == 'reload_event' %}
+                                Reload recorded; no descriptive changes were captured.
+                                {% else %}
+                                <details>
+                                    <summary>{{ revision.Changes.added|length }} added, {{ revision.Changes.updated|length }} updated, {{ revision.Changes.removed|length }} removed</summary>
+                                    <ul class="mb-0">
+                                        {% for item in revision.Changes.added %}<li>Added #{{ item.id }} {{ item.name }}</li>{% endfor %}
+                                        {% for item in revision.Changes.updated %}<li>Updated #{{ item.id }} {{ item.name }}: {{ item.fields|join(', ') }}</li>{% endfor %}
+                                        {% for item in revision.Changes.removed %}<li>Removed #{{ item.id }} {{ item.name }}</li>{% endfor %}
+                                    </ul>
+                                </details>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="mb-0">No catalog versions recorded yet.</p>
+            {% endif %}
+        </div>
+    </details>
+    {% endif %}
+

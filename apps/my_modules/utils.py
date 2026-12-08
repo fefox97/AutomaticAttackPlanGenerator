@@ -20,7 +20,7 @@ from neo4j import GraphDatabase
 import sqlalchemy
 from sqlalchemy import inspect, func, text
 from sqlalchemy.orm import sessionmaker
-from apps.databases.models import App, AssetTypes, MacmChecks, MethodologyCatalogue, MethodologyView, PentestPhases, Protocols, Settings, ThreatAgentAttribute, ThreatAgentAttributesCategory, ThreatAgentCategory, ThreatAgentQuestion, ThreatAgentQuestionReplies, ThreatAgentReply, ThreatAgentReplyCategory, ThreatCatalogue, Capec, CapecThreatRel, ThreatModel, ToolCatalogue, CapecToolRel, Macm, AttackView, Attack, MacmUser, ToolPhaseRel, ThreatAgentRiskScores, StrideImpactRecord, RiskRecord
+from apps.databases.models import App, AssetTypes, CatalogRevision, MacmChecks, MethodologyCatalogue, MethodologyView, PentestPhases, Protocols, Settings, ThreatAgentAttribute, ThreatAgentAttributesCategory, ThreatAgentCategory, ThreatAgentQuestion, ThreatAgentQuestionReplies, ThreatAgentReply, ThreatAgentReplyCategory, ThreatCatalogue, Capec, CapecThreatRel, ThreatModel, ToolCatalogue, CapecToolRel, Macm, AttackView, Attack, MacmUser, ToolPhaseRel, ThreatAgentRiskScores, StrideImpactRecord, RiskRecord
 from flask_login import current_user
 from apps.config import Config
 from apps import db
@@ -741,7 +741,241 @@ class Utils:
 		relations_df.index.name = 'ID'
 		return relations_df
 
-	def upload_databases(self, database, app_name=None, neo4j_db='macm'):
+	@staticmethod
+	def _asset_types_records(frame):
+		columns = tuple(column.name for column in AssetTypes.__table__.columns)
+		if frame.empty:
+			raise ValueError("The AssetTypes sheet is empty; the catalogue was not changed.")
+		if 'AssetTypeID' not in frame or 'Name' not in frame:
+			raise ValueError("The AssetTypes sheet must contain ID and Name.")
+
+		records, seen = [], set()
+		for ordinal, row in enumerate(frame.to_dict(orient='records'), 2):
+			raw_id = row['AssetTypeID']
+			try:
+				id_text = str(raw_id).strip()
+				# Excel/pandas can represent integral IDs as floating point values.
+				match = re.fullmatch(r'([0-9]+)(?:\.0+)?', id_text)
+				if match is None:
+					raise ValueError
+				key = int(match.group(1))
+			except (TypeError, ValueError) as exc:
+				raise ValueError(f'AssetTypes row {ordinal}: ID must be an integer.') from exc
+			if key < 1 or key > 2 ** 31 - 1 or key in seen:
+				raise ValueError(f'AssetTypes row {ordinal}: invalid or duplicate ID {key}.')
+			seen.add(key)
+			record = {'AssetTypeID': key}
+			for column in columns:
+				if column == 'AssetTypeID':
+					continue
+				value = row.get(column)
+				if value is None or pd.isna(value):
+					value = None
+				elif not isinstance(value, str):
+					value = str(int(value)) if isinstance(value, (float, np.floating)) and value.is_integer() else str(value)
+				record[column] = value
+			if not record['Name'] or not record['Name'].strip():
+				raise ValueError(f'AssetTypes row {ordinal}: Name is required.')
+			records.append(record)
+		return sorted(records, key=lambda row: row['AssetTypeID'])
+
+	@staticmethod
+	def _catalog_records(frame, model, keys, allow_empty):
+		if frame.empty and not allow_empty:
+			raise ValueError(f'The {model.__tablename__} sheet is empty; no data was changed.')
+		selected = [c for c in model.__table__.columns
+		            if c.name in keys or not c.primary_key]
+		required = {c.name for c in selected if not c.nullable}
+		if not (required | set(keys)).issubset(frame.columns):
+			raise ValueError(f'{model.__tablename__}: required columns are missing.')
+		records, seen = [], set()
+		for ordinal, row in enumerate(frame.to_dict(orient='records'), 2):
+			record = {}
+			for column in selected:
+				value = row.get(column.name)
+				expected = column.type.python_type
+				if value is None or pd.isna(value) or (expected is not str and str(value).strip().lower() == 'nan'):
+					value = None
+				elif expected is bool:
+					value = {'1': True, '1.0': True, 'true': True,
+					         '0': False, '0.0': False, 'false': False}.get(str(value).strip().lower())
+					if value is None:
+						raise ValueError(f'{model.__tablename__} row {ordinal}: invalid boolean in {column.name}.')
+				elif expected is int:
+					match = re.fullmatch(r'(-?[0-9]+)(?:\.0+)?', str(value).strip())
+					if match is None or not -(2 ** 31) <= int(match.group(1)) < 2 ** 31:
+						raise ValueError(f'{model.__tablename__} row {ordinal}: invalid integer in {column.name}.')
+					value = int(match.group(1))
+				elif not isinstance(value, str):
+					value = str(int(value)) if isinstance(value, (float, np.floating)) and value.is_integer() else str(value)
+				if value is None and column.default is not None and column.default.is_scalar:
+					value = column.default.arg
+				if not column.nullable and (value is None or isinstance(value, str) and not value.strip()):
+					raise ValueError(f'{model.__tablename__} row {ordinal}: {column.name} is required.')
+				record[column.name] = value
+			key = tuple(record[k] for k in keys)
+			if any(x is None or isinstance(x, int) and x < 0 for x in key) or key in seen:
+				raise ValueError(f'{model.__tablename__} row {ordinal}: invalid or duplicate key.')
+			seen.add(key)
+			records.append(record)
+		return sorted(records, key=lambda row: tuple(row[k] for k in keys))
+
+	@staticmethod
+	def _catalog_history_changes(before, after, groups):
+		result = {'added': [], 'updated': [], 'removed': []}
+		for model, _, keys, label in groups:
+			name = model.__tablename__
+			left = {tuple(row[k] for k in keys): row for row in before.get(name, [])}
+			right = {tuple(row[k] for k in keys): row for row in after.get(name, [])}
+
+			def entry(row, key):
+				return {'id': key[0] if len(key) == 1 else ' / '.join(map(str, key)),
+				        'name': row.get(label) if label else name}
+
+			result['added'].extend(entry(right[k], k) for k in sorted(right.keys() - left.keys()))
+			result['removed'].extend(entry(left[k], k) for k in sorted(left.keys() - right.keys()))
+			result['updated'].extend(
+				{**entry(right[k], k), 'fields': [c for c in right[k] if right[k][c] != left[k].get(c)]}
+				for k in sorted(right.keys() & left.keys()) if right[k] != left[k]
+			)
+		return result
+
+	def reload_versioned_catalog(self, catalog, groups, actor=None):
+		# Only explicit descriptive or validation catalogues enter this writer.
+		allowed = {'AssetTypesCatalog', 'ProtocolsCatalog', 'MethodologyCatalog',
+		           'MACMChecksCatalog', 'RiskAnalysisCatalog'}
+		if catalog not in allowed:
+			raise ValueError('This catalogue does not support versioned replacement.')
+
+		incoming = {}
+		for model, frame, keys, _ in groups:
+			incoming[model.__tablename__] = (
+				self._asset_types_records(frame) if model is AssetTypes else
+				self._catalog_records(frame, model, keys, allow_empty=len(keys) > 1)
+			)
+		if catalog == 'RiskAnalysisCatalog':
+			# Reject broken references before replacing the questionnaire.
+			for relation, relations in {
+				'ThreatAgentQuestionReplies': {'Question_id': 'ThreatAgentQuestion', 'Reply_id': 'ThreatAgentReply'},
+				'ThreatAgentAttributesCategory': {'Category_id': 'ThreatAgentCategory', 'Attribute_id': 'ThreatAgentAttribute'},
+				'ThreatAgentReplyCategory': {'Category_id': 'ThreatAgentCategory', 'Reply_id': 'ThreatAgentReply'},
+			}.items():
+				for fk, table in relations.items():
+					valid = {row['ID'] for row in incoming[table]}
+					if any(row[fk] not in valid for row in incoming[relation]):
+						raise ValueError(f'{relation}: {fk} references an unknown ID.')
+
+		try:
+			live = {}
+			for model, _, keys, _ in groups:
+				columns = [getattr(model, c.name) for c in model.__table__.columns
+				           if c.name in keys or not c.primary_key]
+				query = db.session.query(*columns).order_by(*(getattr(model, k) for k in keys))
+				live[model.__tablename__] = [
+					dict(zip((column.key for column in columns), row))
+					for row in query.with_for_update()
+				]
+			last = db.session.query(CatalogRevision).filter_by(Catalog=catalog).order_by(
+				CatalogRevision.Version.desc()
+			).with_for_update().first()
+			version = last.Version if last else 0
+
+			def record(snapshot, previous, source, who):
+				nonlocal version
+				version += 1
+				db.session.add(CatalogRevision(Catalog=catalog, Version=version, Snapshot=snapshot,
+				                               Actor=who, Source=source,
+				                               Changes=self._catalog_history_changes(previous, snapshot, groups)))
+				db.session.flush()
+
+			if last is None:
+				record(live, {}, 'baseline', None)
+			elif last.Snapshot != live:
+				record(live, last.Snapshot, 'outside_reload', None)
+			if live != incoming:
+				record(incoming, live, 'reload', actor)
+				for model, _, _, _ in reversed(groups):
+					db.session.query(model).delete(synchronize_session=False)
+				for model, _, _, _ in groups:
+					records = incoming[model.__tablename__]
+					if records:
+						db.session.bulk_insert_mappings(model, records, render_nulls=True)
+			db.session.commit()
+			return version
+		except Exception:
+			db.session.rollback()
+			raise
+
+	@staticmethod
+	def _descriptive_catalog_history_spec(catalog):
+		# Explicit metadata only: do not read executable configuration or applicability mappings.
+		return {
+			'Capec': (
+				(Capec, ('Capec_ID', 'Name', 'Abstraction', 'Status', 'Likelihood_Of_Attack',
+				         'Typical_Severity'), ('Capec_ID',), 'Name'),
+			),
+			'ThreatCatalog': (
+				(ThreatCatalogue, ('TID', 'Asset', 'Threat', 'Description', 'STRIDE',
+				    'EasyOfDiscovery', 'EasyOfExploit', 'Awareness', 'IntrusionDetection',
+				    'LossOfConfidentiality', 'LossOfIntegrity', 'LossOfAvailability', 'LossOfAccountability'),
+				 ('TID',), 'Threat'),
+			),
+			'ToolCatalog': (
+				(ToolCatalogue, ('ToolID', 'Name', 'Description'), ('ToolID',), 'Name'),
+				(PentestPhases, ('PhaseID', 'PhaseName'), ('PhaseID',), 'PhaseName'),
+			),
+		}.get(catalog, ())
+
+	def read_descriptive_catalog_history(self, catalog):
+		spec = self._descriptive_catalog_history_spec(catalog)
+		if not spec:
+			return None
+		# Use a fresh read transaction each time. The legacy Reload commits in other sessions.
+		with sessionmaker(bind=self.engine)() as session:
+			snapshot = {}
+			for model, fields, keys, _ in spec:
+				query = session.query(*(getattr(model, f) for f in fields))
+				query = query.order_by(*(getattr(model, key) for key in keys))
+				snapshot[model.__tablename__] = [dict(zip(fields, row)) for row in query]
+			return snapshot
+
+	def record_catalog_reload_event(self, catalog, actor, before=None, after=None):
+		spec = self._descriptive_catalog_history_spec(catalog)
+		if not spec:
+			return
+		try:
+			timeline = db.session.query(CatalogRevision).filter_by(Catalog=catalog)
+			last = timeline.order_by(CatalogRevision.Version.desc()).with_for_update().first()
+			version = last.Version if last else 0
+			groups = [(model, None, keys, label) for model, _, keys, label in spec]
+
+			def record(source, editor, snapshot=None, previous=None):
+				nonlocal version
+				version += 1
+				changes = self._catalog_history_changes(previous or {}, snapshot, groups) if snapshot is not None else {}
+				db.session.add(CatalogRevision(Catalog=catalog, Version=version, Actor=editor,
+				                               Source=source, Snapshot=snapshot, Changes=changes))
+
+			if before is None or after is None:
+				record('reload_event', actor)
+			else:
+				last_snapshot = timeline.filter(CatalogRevision.Source.in_(
+					('baseline', 'outside_reload', 'descriptive_reload')
+				)).order_by(CatalogRevision.Version.desc()).with_for_update().first()
+				if last_snapshot is None:
+					record('baseline', None, before)
+				elif last_snapshot.Snapshot != before:
+					record('outside_reload', None, before, last_snapshot.Snapshot)
+				if after != before:
+					record('descriptive_reload', actor, after, before)
+				else:
+					record('reload_event', actor)
+			db.session.commit()
+		except Exception:
+			db.session.rollback()
+			raise
+
+	def upload_databases(self, database, app_name=None, neo4j_db='macm', catalog_actor=None):
 		if database == 'Capec':
 			attack_pattern_df = self.attack_pattern_utils.load_attack_patterns()
 			self.save_dataframe_to_database(attack_pattern_df, Capec)
@@ -761,16 +995,16 @@ class Utils:
 			self.save_dataframe_to_database(tool_phases_relations, ToolPhaseRel)
 		elif database == 'MethodologyCatalog':
 			methodology_catalog_df = self.methodology_catalog_utils.load_methodology_catalog()
-			self.save_dataframe_to_database(methodology_catalog_df, MethodologyCatalogue)
+			self.reload_versioned_catalog(database, [(MethodologyCatalogue, methodology_catalog_df, ('MID',), 'Name')], catalog_actor)
 		elif database == 'MACMChecksCatalog':
 			macm_checks_catalog_df = self.macm_check_catalog_utils.load_macm_checks_catalog()
-			self.save_dataframe_to_database(macm_checks_catalog_df, MacmChecks)
+			self.reload_versioned_catalog(database, [(MacmChecks, macm_checks_catalog_df, ('ID',), 'Name')], catalog_actor)
 		elif database == 'AssetTypesCatalog':
 			asset_types_catalog_df = self.asset_types_catalog_utils.load_asset_types_catalog()
-			self.save_dataframe_to_database(asset_types_catalog_df, AssetTypes)
+			self.reload_versioned_catalog(database, [(AssetTypes, asset_types_catalog_df, ('AssetTypeID',), 'Name')], catalog_actor)
 		elif database == 'ProtocolsCatalog':
 			protocols_catalog_df = self.protocols_catalog_utils.load_protocols_catalog()
-			self.save_dataframe_to_database(protocols_catalog_df, Protocols)
+			self.reload_versioned_catalog(database, [(Protocols, protocols_catalog_df, ('ProtocolID',), 'Name')], catalog_actor)
 		elif database == 'RiskAnalysisCatalog':
 			threat_agent_category_df = self.risk_analysis_catalog_utils.load_threat_agent_category_df()
 			threat_agent_questions_df = self.risk_analysis_catalog_utils.load_threat_agent_questions()
@@ -779,13 +1013,15 @@ class Utils:
 			threat_agent_attributes_df = self.risk_analysis_catalog_utils.load_threat_agent_attributes()
 			threat_agent_category_attributes = self.load_threat_agent_category_attributes(threat_agent_category_df)
 			threat_agent_reply_categories = self.load_threat_agent_reply_categories(threat_agent_category_df)
-			self.save_dataframe_to_database(threat_agent_reply_df, ThreatAgentReply)
-			self.save_dataframe_to_database(threat_agent_questions_df, ThreatAgentQuestion)
-			self.save_dataframe_to_database(threat_agent_questions_replies, ThreatAgentQuestionReplies)
-			self.save_dataframe_to_database(threat_agent_category_df, ThreatAgentCategory)
-			self.save_dataframe_to_database(threat_agent_attributes_df, ThreatAgentAttribute)
-			self.save_dataframe_to_database(threat_agent_category_attributes, ThreatAgentAttributesCategory)
-			self.save_dataframe_to_database(threat_agent_reply_categories, ThreatAgentReplyCategory)
+			self.reload_versioned_catalog(database, [
+				(ThreatAgentReply, threat_agent_reply_df, ('ID',), 'Reply'),
+				(ThreatAgentQuestion, threat_agent_questions_df, ('ID',), 'Question'),
+				(ThreatAgentCategory, threat_agent_category_df, ('ID',), 'Category'),
+				(ThreatAgentAttribute, threat_agent_attributes_df, ('ID',), 'Attribute'),
+				(ThreatAgentQuestionReplies, threat_agent_questions_replies, ('Question_id', 'Reply_id'), None),
+				(ThreatAgentAttributesCategory, threat_agent_category_attributes, ('Category_id', 'Attribute_id'), None),
+				(ThreatAgentReplyCategory, threat_agent_reply_categories, ('Category_id', 'Reply_id'), None),
+			], catalog_actor)
 		elif database == 'Macm':
 			user = g.api_user if hasattr(g, 'api_user') else current_user
 			macm_df = self.macm_utils.read_macm(database=neo4j_db)

@@ -351,8 +351,29 @@ def reload_databases():
     database = request.form.get('database')
     try:
         if database:
-            utils.upload_databases(database)
-            return make_response(jsonify({'message': f'Database {database} reloaded'}), 200)
+            audited = database in {'Capec', 'ThreatCatalog', 'ToolCatalog'}
+            before = None
+            if audited:
+                try:
+                    before = utils.read_descriptive_catalog_history(database)
+                except Exception:
+                    app.logger.exception('Could not read the initial metadata for %s', database)
+            utils.upload_databases(database, catalog_actor=current_user.username)
+            message = f'Database {database} reloaded'
+            if audited:
+                try:
+                    after = utils.read_descriptive_catalog_history(database) if before is not None else None
+                except Exception:
+                    app.logger.exception('Could not read the updated metadata for %s', database)
+                    after = None
+                try:
+                    utils.record_catalog_reload_event(database, current_user.username, before, after)
+                    if before is None or after is None:
+                        message += '; descriptive comparison could not be recorded.'
+                except Exception:
+                    app.logger.exception('Could not record catalog reload event for %s', database)
+                    message += '; history could not be recorded.'
+            return make_response(jsonify({'message': message}), 200)
         else:
             return make_response(jsonify({'message': 'No database provided'}), 400)
     except Exception as error:
