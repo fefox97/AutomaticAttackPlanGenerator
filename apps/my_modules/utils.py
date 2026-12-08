@@ -509,8 +509,14 @@ class Utils:
 		return (
 			('Threat Components', ThreatCatalogue, (
 				('TID', 'TID'), ('Asset', 'Asset'), ('Threat', 'Threat'),
-				('Description', 'Description'), ('STRIDE', 'STRIDE'),
-			), 'TableStyleMedium2', (11, 19, 27, 50, 21), False),
+				('Description', 'Description'), ('STRIDE', 'STRIDE'), ('Compromised', 'Compromised'),
+				('PreC', 'PreC'), ('PreI', 'PreI'), ('PreA', 'PreA'), ('PreCondition', 'PreCondition'),
+				('PostC', 'PostC'), ('PostI', 'PostI'), ('PostA', 'PostA'), ('PostCondition', 'PostCondition'),
+				('Commento', 'Commento'), ('EasyOfDiscovery', 'EasyOfDiscovery'), ('EasyOfExploit', 'EasyOfExploit'),
+				('Awareness', 'Awareness'), ('IntrusionDetection', 'IntrusionDetection'),
+				('LossOfConfidentiality', 'LossOfConfidentiality'), ('LossOfIntegrity', 'LossOfIntegrity'),
+				('LossOfAvailability', 'LossOfAvailability'), ('LossOfAccountability', 'LossOfAccountability'),
+			), 'TableStyleMedium2', (11, 19, 27, 50, 11, 20, 11, 11, 11, 11, 15, 11, 11, 15, 38, 19, 17, 15, 21, 25, 26, 24, 25), False),
 			('Methodologies', MethodologyCatalogue, (
 				('MID', 'MID'), ('Name', 'Name'), ('AssetType', 'AssetType'),
 				('Description', 'Description'), ('Link', 'Link'),
@@ -524,8 +530,11 @@ class Utils:
 				('Name', 'Name'), ('Description', 'Description'), ('Color', 'Color'), ('Ports', 'Ports'),
 			), 'TableStyleMedium3', (11, 14, 16, 26, 104, 13, 17), True),
 			('Tools', ToolCatalogue, (
-				('ToolID', 'ToolID'), ('Name', 'Name'), ('Description', 'Description'),
-			), 'TableStyleMedium9', (11, 18, 38), False),
+				('ToolID', 'ToolID'), ('Name', 'Name'), ('CapecID', 'CapecID'), ('CypherQuery', 'CypherQuery'),
+				('Command', 'Command'), ('Description', 'Description'), ('PhaseID', 'PhaseID'),
+				('IsExecutable', 'IsExecutable'), ('ReportParser', 'ReportParser'),
+				('AllowedReportExtensions', 'AllowedReportExtensions'),
+			), 'TableStyleMedium9', (11, 24, 24, 60, 50, 45, 24, 16, 45, 32), False),
 			('Pentest Phases', PentestPhases, (
 				('PhaseID', 'PhaseID'), ('PhaseName', 'PhaseName'), ('IsSubPhaseOf', 'IsSubPhaseOf'),
 			), 'TableStyleMedium9', (11, 33, 14), False),
@@ -609,7 +618,7 @@ class Utils:
 				for row in db.session.query(*projection).order_by(projection[0]):
 					values = dict(zip(attributes, row))
 					yield [
-						values[attr] if attr is not None else
+						(json.dumps(values[attr], ensure_ascii=False) if isinstance(values[attr], (dict, list)) else values[attr]) if attr is not None else
 						', '.join(map(str, by_header[h].get(row[0], []))) or None
 						for h, attr in cols
 					]
