@@ -516,7 +516,7 @@ class Utils:
 				('Awareness', 'Awareness'), ('IntrusionDetection', 'IntrusionDetection'),
 				('LossOfConfidentiality', 'LossOfConfidentiality'), ('LossOfIntegrity', 'LossOfIntegrity'),
 				('LossOfAvailability', 'LossOfAvailability'), ('LossOfAccountability', 'LossOfAccountability'),
-			), 'TableStyleMedium2', (11, 19, 27, 50, 11, 20, 11, 11, 11, 11, 15, 11, 11, 15, 38, 19, 17, 15, 21, 25, 26, 24, 25), False),
+			), 'TableStyleMedium2', (11, 19, 27, 50, 11, 20, 11, 11, 11, 11, 15, 11, 11, 15, 38, 19, 17, 15, 21, 25, 26, 24, 25), True),
 			('Methodologies', MethodologyCatalogue, (
 				('MID', 'MID'), ('Name', 'Name'), ('AssetType', 'AssetType'),
 				('Description', 'Description'), ('Link', 'Link'),
@@ -524,7 +524,7 @@ class Utils:
 			('MACMChecks', MacmChecks, (
 				('ID', 'ID'), ('Name', 'Name'), ('Description', 'Description'),
 				('Query', 'Query'), ('Activated', 'Activated'),
-			), 'TableStyleMedium14', (12, 26, 49, 65, 14), False),
+			), 'TableStyleMedium14', (12, 26, 49, 65, 14), True),
 			('AssetTypes', AssetTypes, (
 				('ID', 'AssetTypeID'), ('Primary Label', 'PrimaryLabel'), ('Secondary Label', 'SecondaryLabel'),
 				('Name', 'Name'), ('Description', 'Description'), ('Color', 'Color'), ('Ports', 'Ports'),
@@ -534,10 +534,10 @@ class Utils:
 				('Command', 'Command'), ('Description', 'Description'), ('PhaseID', 'PhaseID'),
 				('IsExecutable', 'IsExecutable'), ('ReportParser', 'ReportParser'),
 				('AllowedReportExtensions', 'AllowedReportExtensions'),
-			), 'TableStyleMedium9', (11, 24, 24, 60, 50, 45, 24, 16, 45, 32), False),
+			), 'TableStyleMedium9', (11, 24, 24, 60, 50, 45, 24, 16, 45, 32), True),
 			('Pentest Phases', PentestPhases, (
 				('PhaseID', 'PhaseID'), ('PhaseName', 'PhaseName'), ('IsSubPhaseOf', 'IsSubPhaseOf'),
-			), 'TableStyleMedium9', (11, 33, 14), False),
+			), 'TableStyleMedium9', (11, 33, 14), True),
 			('ThreatAgentQuestions', ThreatAgentQuestion, (
 				('ID', 'ID'), ('Question', 'Question'), ('Qid', 'Qid'), ('Replies', None),
 			), None, (11, 81, 15, 18), True),
@@ -649,6 +649,9 @@ class Utils:
 		elif expected is int:
 			if type(value) is not int or not -(2 ** 31) <= value < 2 ** 31:
 				raise ValueError(f'{location}: expected a valid integer.')
+		elif expected is bool:
+			if type(value) is not bool:
+				raise ValueError(f'{location}: expected an Excel TRUE/FALSE value.')
 		else:
 			raise ValueError(f'{location}: unsupported type.')
 		return value
