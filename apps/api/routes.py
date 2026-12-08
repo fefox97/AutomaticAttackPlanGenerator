@@ -351,11 +351,25 @@ def reload_databases():
     database = request.form.get('database')
     try:
         if database:
+            audited = database in {'Capec', 'ThreatCatalog', 'ToolCatalog'}
+            before = None
+            if audited:
+                try:
+                    before = utils.read_descriptive_catalog_history(database)
+                except Exception:
+                    app.logger.exception('Could not read the initial metadata for %s', database)
             utils.upload_databases(database, catalog_actor=current_user.username)
             message = f'Database {database} reloaded'
-            if database in {'Capec', 'ThreatCatalog', 'ToolCatalog'}:
+            if audited:
                 try:
-                    utils.record_catalog_reload_event(database, current_user.username)
+                    after = utils.read_descriptive_catalog_history(database) if before is not None else None
+                except Exception:
+                    app.logger.exception('Could not read the updated metadata for %s', database)
+                    after = None
+                try:
+                    utils.record_catalog_reload_event(database, current_user.username, before, after)
+                    if before is None or after is None:
+                        message += '; descriptive comparison could not be recorded.'
                 except Exception:
                     app.logger.exception('Could not record catalog reload event for %s', database)
                     message += '; history could not be recorded.'

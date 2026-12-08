@@ -915,18 +915,70 @@ class Utils:
 			db.session.rollback()
 			raise
 
-	def record_catalog_reload_event(self, catalog, actor):
-		# Record only that the existing Reload completed. Never read or duplicate its contents.
-		if catalog not in {'Capec', 'ThreatCatalog', 'ToolCatalog'}:
+	@staticmethod
+	def _descriptive_catalog_history_spec(catalog):
+		# Explicit metadata only: do not read executable configuration or applicability mappings.
+		return {
+			'Capec': (
+				(Capec, ('Capec_ID', 'Name', 'Abstraction', 'Status', 'Likelihood_Of_Attack',
+				         'Typical_Severity'), ('Capec_ID',), 'Name'),
+			),
+			'ThreatCatalog': (
+				(ThreatCatalogue, ('TID', 'Asset', 'Threat', 'Description', 'STRIDE',
+				    'EasyOfDiscovery', 'EasyOfExploit', 'Awareness', 'IntrusionDetection',
+				    'LossOfConfidentiality', 'LossOfIntegrity', 'LossOfAvailability', 'LossOfAccountability'),
+				 ('TID',), 'Threat'),
+			),
+			'ToolCatalog': (
+				(ToolCatalogue, ('ToolID', 'Name', 'Description'), ('ToolID',), 'Name'),
+				(PentestPhases, ('PhaseID', 'PhaseName'), ('PhaseID',), 'PhaseName'),
+			),
+		}.get(catalog, ())
+
+	def read_descriptive_catalog_history(self, catalog):
+		spec = self._descriptive_catalog_history_spec(catalog)
+		if not spec:
+			return None
+		# Use a fresh read transaction each time. The legacy Reload commits in other sessions.
+		with sessionmaker(bind=self.engine)() as session:
+			snapshot = {}
+			for model, fields, keys, _ in spec:
+				query = session.query(*(getattr(model, f) for f in fields))
+				query = query.order_by(*(getattr(model, key) for key in keys))
+				snapshot[model.__tablename__] = [dict(zip(fields, row)) for row in query]
+			return snapshot
+
+	def record_catalog_reload_event(self, catalog, actor, before=None, after=None):
+		spec = self._descriptive_catalog_history_spec(catalog)
+		if not spec:
 			return
 		try:
-			last = db.session.query(CatalogRevision).filter_by(Catalog=catalog).order_by(
-				CatalogRevision.Version.desc()
-			).with_for_update().first()
-			db.session.add(CatalogRevision(
-				Catalog=catalog, Version=last.Version + 1 if last else 1,
-				Actor=actor, Source='reload_event', Changes={}, Snapshot=None,
-			))
+			timeline = db.session.query(CatalogRevision).filter_by(Catalog=catalog)
+			last = timeline.order_by(CatalogRevision.Version.desc()).with_for_update().first()
+			version = last.Version if last else 0
+			groups = [(model, None, keys, label) for model, _, keys, label in spec]
+
+			def record(source, editor, snapshot=None, previous=None):
+				nonlocal version
+				version += 1
+				changes = self._catalog_history_changes(previous or {}, snapshot, groups) if snapshot is not None else {}
+				db.session.add(CatalogRevision(Catalog=catalog, Version=version, Actor=editor,
+				                               Source=source, Snapshot=snapshot, Changes=changes))
+
+			if before is None or after is None:
+				record('reload_event', actor)
+			else:
+				last_snapshot = timeline.filter(CatalogRevision.Source.in_(
+					('baseline', 'outside_reload', 'descriptive_reload')
+				)).order_by(CatalogRevision.Version.desc()).with_for_update().first()
+				if last_snapshot is None:
+					record('baseline', None, before)
+				elif last_snapshot.Snapshot != before:
+					record('outside_reload', None, before, last_snapshot.Snapshot)
+				if after != before:
+					record('descriptive_reload', actor, after, before)
+				else:
+					record('reload_event', actor)
 			db.session.commit()
 		except Exception:
 			db.session.rollback()
