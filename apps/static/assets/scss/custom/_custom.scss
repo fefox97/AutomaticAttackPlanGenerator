@@ -323,28 +323,37 @@ pre[class*=language-]{
 .sidebar {
     .sidebar-inner {
         height: 100vh;
-        // Keep the gutter stable while showing the thumb only during scroll.
-        --sidebar-scroll-thumb: transparent;
-        scrollbar-width: thin;
-        scrollbar-color: var(--sidebar-scroll-thumb) transparent;
+        // A non-overlay scrollbar must blend into the dark sidebar.
+        --sidebar-scroll-track: #{$gray-800};
+        --sidebar-scroll-thumb: var(--sidebar-scroll-track);
 
         &.is-scrolling {
             --sidebar-scroll-thumb: rgba(255, 255, 255, 0.55);
         }
 
-        &::-webkit-scrollbar {
-            width: 7px;
-            height: 7px;
+        @supports (scrollbar-color: black white) {
+            scrollbar-width: thin;
+            scrollbar-color: var(--sidebar-scroll-thumb) var(--sidebar-scroll-track);
         }
 
-        &::-webkit-scrollbar-thumb {
-            background-color: var(--sidebar-scroll-thumb);
-            border-radius: 999px;
-        }
+        // Older Safari can support scrollbar-width without scrollbar-color.
+        // Leave the width at auto there so WebKit uses these custom parts.
+        @supports not (scrollbar-color: black white) {
+            &::-webkit-scrollbar {
+                width: 7px;
+                height: 7px;
+                background-color: var(--sidebar-scroll-track);
+            }
 
-        &::-webkit-scrollbar-track,
-        &::-webkit-scrollbar-corner {
-            background-color: transparent;
+            &::-webkit-scrollbar-thumb {
+                background-color: var(--sidebar-scroll-thumb);
+                border-radius: 999px;
+            }
+
+            &::-webkit-scrollbar-track,
+            &::-webkit-scrollbar-corner {
+                background-color: var(--sidebar-scroll-track);
+            }
         }
     }
     .nav {
