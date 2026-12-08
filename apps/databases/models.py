@@ -352,7 +352,7 @@ class ThreatCatalogue(db.Model):
 class CapecThreatRel(db.Model):
     __tablename__ = 'CapecThreatRel'
 
-    Id = db.Column(db.Integer, primary_key=True, nullable=False)
+    ID = db.Column(db.Integer, primary_key=True, nullable=False)
     Capec_ID = db.Column(db.Integer, ForeignKey("Capec.Capec_ID", ondelete='CASCADE'))
     TID = db.Column(db.String(100), ForeignKey("ThreatCatalogue.TID", ondelete='CASCADE'))
 
@@ -418,7 +418,7 @@ class MethodologyCatalogue(db.Model):
 class CapecToolRel(db.Model):
     __tablename__ = 'CapecToolRel'
 
-    Id = db.Column(db.Integer, primary_key=True, nullable=False)
+    ID = db.Column(db.Integer, primary_key=True, nullable=False)
     Capec_ID = db.Column(db.Integer, ForeignKey("Capec.Capec_ID", ondelete='CASCADE'))
     ToolID = db.Column(db.Integer, ForeignKey("ToolCatalogue.ToolID", ondelete='CASCADE'))
 
@@ -426,7 +426,7 @@ class CapecToolRel(db.Model):
 class Macm(db.Model):
     __tablename__ = 'Macm'
 
-    Id              = db.Column(db.Integer, primary_key=True, nullable=False)
+    ID              = db.Column(db.Integer, primary_key=True, nullable=False)
     Component_ID    = db.Column(db.Integer, nullable=False, index=True)
     Name            = db.Column(db.Text)
     Type            = db.Column(db.Text)
@@ -449,7 +449,7 @@ class Macm(db.Model):
 class MacmChecks(db.Model):
     __tablename__ = 'MacmChecks'
 
-    Id = db.Column(db.Integer, primary_key=True, nullable=False)
+    ID = db.Column(db.Integer, primary_key=True, nullable=False)
     Name = db.Column(db.Text)
     Description = db.Column(db.Text)
     Query = db.Column(db.Text)
@@ -519,7 +519,7 @@ class MacmUser(db.Model):
 class Attack(db.Model):
     __tablename__ = 'Attack'
 
-    Id           = db.Column(db.Integer, primary_key=True, nullable=False)
+    ID           = db.Column(db.Integer, primary_key=True, nullable=False)
     ToolID       = db.Column(db.Integer, ForeignKey("ToolCatalogue.ToolID", ondelete='CASCADE'))
     ComponentID  = db.Column(db.Integer, nullable=False)
     AppID        = db.Column(db.String(100), ForeignKey("App.AppID", ondelete='CASCADE'), nullable=False)
@@ -537,7 +537,7 @@ class Attack(db.Model):
 class ToolPhaseRel(db.Model):
     __tablename__ = 'ToolPhaseRel'
 
-    Id = db.Column(db.Integer, primary_key=True, nullable=False)
+    ID = db.Column(db.Integer, primary_key=True, nullable=False)
     ToolID = db.Column(db.Integer, ForeignKey("ToolCatalogue.ToolID", ondelete='CASCADE'))
     PhaseID = db.Column(db.Integer, ForeignKey("PentestPhases.PhaseID", ondelete='CASCADE'))
     __table_args__ = (UniqueConstraint('ToolID', 'PhaseID', name='uix_1'),)
@@ -679,7 +679,7 @@ class MethodologyView(db.Model):
 class ThreatAgentReply(db.Model):
     __tablename__ = 'ThreatAgentReply'
 
-    Id = db.Column(db.Integer, primary_key=True, nullable=False)  # Unique identifier
+    ID = db.Column(db.Integer, primary_key=True, nullable=False)  # Unique identifier
     Reply = db.Column(db.Text, nullable=False)  # Reply text (e.g., "Yes", "No")
     Details = db.Column(db.Text, nullable=True)  # Additional details (e.g., "Yes, because...")
     Multiple = db.Column(db.Integer, nullable=False, default=0)  # Multiple indicator (0 or 1)
@@ -688,7 +688,7 @@ class ThreatAgentReply(db.Model):
 class ThreatAgentAttribute(db.Model):
     __tablename__ = 'ThreatAgentAttribute'
 
-    Id = db.Column(db.Integer, primary_key=True, nullable=False)
+    ID = db.Column(db.Integer, primary_key=True, nullable=False)
     Attribute = db.Column(db.Text)
     Description = db.Column(db.Text, nullable=True)
     Score = db.Column(db.Integer)
@@ -701,44 +701,66 @@ class ThreatAgentAttribute(db.Model):
 class ThreatAgentCategory(db.Model):
     __tablename__ = 'ThreatAgentCategory'
 
-    Id = db.Column(db.Integer, primary_key=True, nullable=False)
+    ID = db.Column(db.Integer, primary_key=True, nullable=False)
     Category = db.Column(db.Text)
     Description = db.Column(db.Text)
     CommonAction = db.Column(db.Text)
-    hasReply = db.relationship('Reply', secondary='CategoryThreatRel', backref='hasCategory', lazy='dynamic')
+    replies = db.relationship(
+        'ThreatAgentReply',
+        secondary='ThreatAgentReplyCategory',
+        primaryjoin='ThreatAgentCategory.ID == ThreatAgentReplyCategory.Category_id',
+        secondaryjoin='ThreatAgentReply.ID == ThreatAgentReplyCategory.Reply_id',
+        backref='categories',
+        lazy='dynamic',
+    )
+    attributes = db.relationship(
+        'ThreatAgentAttribute',
+        secondary='ThreatAgentAttributesCategory',
+        primaryjoin='ThreatAgentCategory.ID == ThreatAgentAttributesCategory.Category_id',
+        secondaryjoin='ThreatAgentAttribute.ID == ThreatAgentAttributesCategory.Attribute_id',
+        backref='categories',
+        lazy='dynamic',
+    )
 
     @hybrid_property
     def hasReply(self):
-        ids = self.hasReply.filter().with_entities(ThreatAgentReply.Id).all()
+        ids = self.replies.with_entities(ThreatAgentReply.ID).all()
         return [id[0] for id in ids]
 
     @hybrid_property
     def hasAttribute(self):
-        ids = self.hasAttribute.filter().with_entities(ThreatAgentAttribute.Id).all()
+        ids = self.attributes.with_entities(ThreatAgentAttribute.ID).all()
         return [id[0] for id in ids]
 
 
 class ThreatAgentQuestion(db.Model):
     __tablename__ = 'ThreatAgentQuestion'
 
-    Id = db.Column(db.Integer, primary_key=True, nullable=False)
+    ID = db.Column(db.Integer, primary_key=True, nullable=False)
     Question = db.Column(db.Text)
     Qid = db.Column(db.Text)
     # Replies       = db.Column(db.Text)
-    hasReply = db.relationship('Reply', secondary='CategoryThreatRel', backref='hasCategory', lazy='dynamic')
+    replies = db.relationship(
+        'ThreatAgentReply',
+        secondary='ThreatAgentQuestionReplies',
+        primaryjoin='ThreatAgentQuestion.ID == ThreatAgentQuestionReplies.Question_id',
+        secondaryjoin='ThreatAgentReply.ID == ThreatAgentQuestionReplies.Reply_id',
+        backref='questions',
+        lazy='dynamic',
+    )
 
     @hybrid_property
     def hasReply(self):
-        ids = self.hasReply.filter().with_entities(ThreatAgentReply.Id).all()
+        ids = self.replies.with_entities(ThreatAgentReply.ID).all()
         return [id[0] for id in ids]
 
 
 class ThreatAgentAttributesCategory(db.Model):
     __tablename__ = 'ThreatAgentAttributesCategory'
 
-    Id = db.Column(db.Integer, primary_key=True, nullable=False)
-    Attribute_id = db.Column(db.Integer, ForeignKey("ThreatAgentAttribute.Id", ondelete='CASCADE'))
-    Category_id = db.Column(db.Integer, ForeignKey("ThreatAgentCategory.Id", ondelete='CASCADE'))
+    ID = db.Column(db.Integer, primary_key=True, nullable=False)
+    Attribute_id = db.Column(db.Integer, ForeignKey("ThreatAgentAttribute.ID", ondelete='CASCADE'))
+    Category_id = db.Column(db.Integer, ForeignKey("ThreatAgentCategory.ID", ondelete='CASCADE'))
 
     def __repr__(self):
         return f"<ThreatAgentAttributesCategory(id={self.id}, attribute_id={self.attribute_id}, category_id={self.category_id})>"
@@ -747,9 +769,9 @@ class ThreatAgentAttributesCategory(db.Model):
 class ThreatAgentQuestionReplies(db.Model):
     __tablename__ = 'ThreatAgentQuestionReplies'
 
-    Id = db.Column(db.Integer, primary_key=True, nullable=False)
-    Question_id = db.Column(db.Integer, ForeignKey("ThreatAgentQuestion.Id", ondelete='CASCADE'))
-    Reply_id = db.Column(db.Integer, ForeignKey("ThreatAgentReply.Id", ondelete='CASCADE'))
+    ID = db.Column(db.Integer, primary_key=True, nullable=False)
+    Question_id = db.Column(db.Integer, ForeignKey("ThreatAgentQuestion.ID", ondelete='CASCADE'))
+    Reply_id = db.Column(db.Integer, ForeignKey("ThreatAgentReply.ID", ondelete='CASCADE'))
 
 
 class ThreatAgentRiskScores(db.Model):
@@ -865,8 +887,8 @@ class RiskRecord(db.Model):
 class ThreatAgentReplyCategory(db.Model):
     __tablename__ = 'ThreatAgentReplyCategory'
 
-    Id = db.Column(db.Integer, primary_key=True, nullable=False)
-    Reply_id = db.Column(db.Integer, ForeignKey("ThreatAgentReply.Id", ondelete='CASCADE'))
-    Category_id = db.Column(db.Integer, ForeignKey("ThreatAgentCategory.Id", ondelete='CASCADE'))
+    ID = db.Column(db.Integer, primary_key=True, nullable=False)
+    Reply_id = db.Column(db.Integer, ForeignKey("ThreatAgentReply.ID", ondelete='CASCADE'))
+    Category_id = db.Column(db.Integer, ForeignKey("ThreatAgentCategory.ID", ondelete='CASCADE'))
 
 

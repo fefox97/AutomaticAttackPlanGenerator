@@ -135,16 +135,16 @@ def threat_agent_wizard():
         for question in questions:
             replies = []
             # Fetch replies for the current question
-            question_replies = ThreatAgentQuestionReplies.query.filter_by(Question_id=question.Id).all()
-            print(question_replies,question.Id)
+            question_replies = ThreatAgentQuestionReplies.query.filter_by(Question_id=question.ID).all()
+            print(question_replies,question.ID)
             for question_reply in question_replies:
                 reply_id = question_reply.Reply_id
                 # Fetch the ThreatAgentReply
-                reply = ThreatAgentReply.query.filter_by(Id=reply_id).first()
+                reply = ThreatAgentReply.query.filter_by(ID=reply_id).first()
                 print(reply)
                 if reply:
                     replies.append({
-                        'id': reply.Id,  # ID della risposta
+                        'id': reply.ID,  # ID della risposta
                         'text': reply.Reply,  # Testo della risposta
                         'multiple': reply.Multiple,  # Indica se è multipla o no
                         'details': reply.Details  # Dettagli della risposta
@@ -152,7 +152,7 @@ def threat_agent_wizard():
 
             # Add question and corresponding replies to the list
             questions_replies_list.append({
-                'id': question.Id,  # ID della domanda
+                'id': question.ID,  # ID della domanda
                 'question': question.Question,
                 'replies': replies
             })
@@ -241,12 +241,12 @@ def submit_questionnaire():
         ThreatAgents= riskAnalysisCatalogUtils.remove_duplicates_by_category_id(ThreatAgents)
         ThreatAgentsList=[]
         for threatAgent in ThreatAgents:
-            category = ThreatAgentCategory.query.filter_by(Id=threatAgent.Category_id).first()
+            category = ThreatAgentCategory.query.filter_by(ID=threatAgent.Category_id).first()
             if category:
                 attributes=[]
-                AttributesCategory = ThreatAgentAttributesCategory.query.filter_by(Category_id=category.Id).all()
+                AttributesCategory = ThreatAgentAttributesCategory.query.filter_by(Category_id=category.ID).all()
                 for attribute_category in AttributesCategory:
-                    attribute=ThreatAgentAttribute.query.filter_by(Id=attribute_category.Attribute_id).first()
+                    attribute=ThreatAgentAttribute.query.filter_by(ID=attribute_category.Attribute_id).first()
                     attributes.append(attribute)
                 ThreatAgentsList.append({
                     'category': category,
@@ -369,13 +369,13 @@ def threat_agent_evaluation():
             category_details = {}
 
             # Fetch the category and its attributes from the database
-            category = ThreatAgentCategory.query.filter_by(Id=category_id).first()
+            category = ThreatAgentCategory.query.filter_by(ID=category_id).first()
             if not category:
                 continue  # Skip invalid categories
 
-            category_attributes = ThreatAgentAttributesCategory.query.filter_by(Category_id=category.Id).all()
+            category_attributes = ThreatAgentAttributesCategory.query.filter_by(Category_id=category.ID).all()
             attributes = [
-                ThreatAgentAttribute.query.filter_by(Id=attr.Attribute_id).first()
+                ThreatAgentAttribute.query.filter_by(ID=attr.Attribute_id).first()
                 for attr in category_attributes
             ]
 

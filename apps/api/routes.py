@@ -821,7 +821,7 @@ def delete_api_token(token_id):
 @auth_required()
 def get_macm_check_status():
     try:
-        check_status = MacmChecks.query.with_entities(MacmChecks.Id, MacmChecks.Name, MacmChecks.Activated).all()
+        check_status = MacmChecks.query.with_entities(MacmChecks.ID, MacmChecks.Name, MacmChecks.Activated).all()
         check_status = converter.tuple_list_to_list_of_tuples(check_status)
         return jsonify({'status': check_status})
     except Exception as error:
@@ -836,7 +836,7 @@ def update_macm_check_status():
         check_status = request.form.get('check_status')
         check_status = json.loads(check_status)
         for check in check_status:
-            macm_check = MacmChecks.query.filter_by(Id=check['id']).first()
+            macm_check = MacmChecks.query.filter_by(ID=check['id']).first()
             if macm_check:
                 macm_check.Activated = check['activated']
         db.session.commit()

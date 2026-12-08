@@ -125,7 +125,7 @@ class Converter:
         for column in df.columns:
             column = column.replace('x_capec_', '')
             column = column.title()
-            column = column.replace('Id', 'ID')
+            column = 'ID' if column.casefold() == 'id' else column
             new_columns.append(column)
         df.columns = new_columns
         return df

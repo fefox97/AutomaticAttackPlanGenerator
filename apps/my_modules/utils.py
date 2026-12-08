@@ -55,7 +55,12 @@ class AttackPatternUtils:
 		attack_pattern_df.drop(['x_capec_parent_of_refs', 'x_capec_child_of_refs', 'type', 'revoked'], axis=1, inplace=True)
 
 		# remove html header from x_capec_execution_flow
-		attack_pattern_df['x_capec_execution_flow'] = attack_pattern_df['x_capec_execution_flow'].apply(lambda x: re.sub(r'<h2>(.*?)</h2>', r'', x) if x is not None else None)
+		# Pandas represents missing STIX fields as NaN (a float), which cannot be
+		# passed to re.sub.  Only clean actual text values and keep missing data
+		# as None.
+		attack_pattern_df['x_capec_execution_flow'] = attack_pattern_df['x_capec_execution_flow'].apply(
+			lambda x: re.sub(r'<h2>(.*?)</h2>', r'', x) if isinstance(x, str) else None
+		)
 
 		for column in ['description', 'x_capec_extended_description', 'x_capec_example_instances', 'x_capec_resources_required']:
 			attack_pattern_df[column] = attack_pattern_df[column].apply(lambda x: self.converter.sub_string(x))
@@ -526,7 +531,7 @@ class Utils:
 				if capec is not None and capec != 'None':
 					relations_df.loc[len(relations_df)] = {'Capec_ID': int(capec), 'TID': threat['TID']}
 		relations_df.drop_duplicates(inplace=True)
-		relations_df.index.name = 'Id'
+		relations_df.index.name = 'ID'
 		return relations_df
 
 	def load_capec_tool_relations(self, df: pd.DataFrame):
@@ -539,7 +544,7 @@ class Utils:
 					if capec is not None and capec != 'None':
 						relations_df.loc[len(relations_df)] = {'Capec_ID': int(capec), 'ToolID': tool['ToolID']}
 		relations_df.drop_duplicates(inplace=True)
-		relations_df.index.name = 'Id'
+		relations_df.index.name = 'ID'
 		return relations_df
 	
 	def laod_tool_phases_relations(self, df: pd.DataFrame):
@@ -552,7 +557,7 @@ class Utils:
 					if phase is not None:
 						relations_df.loc[len(relations_df)] = {'ToolID': tool['ToolID'], 'PhaseID': int(phase)}
 		relations_df.drop_duplicates(inplace=True)
-		relations_df.index.name = 'Id'
+		relations_df.index.name = 'ID'
 		return relations_df
 	
 	def load_threat_agent_quesions_replies(self, df: pd.DataFrame):
@@ -562,7 +567,7 @@ class Utils:
 			for reply in question['Replies']:
 				relations_df.loc[len(relations_df)] = {'Question_id': question['ID'], 'Reply_id': reply}
 		relations_df.drop_duplicates(inplace=True)
-		relations_df.index.name = 'Id'
+		relations_df.index.name = 'ID'
 		return relations_df
 	
 	def load_threat_agent_category_attributes(self, df: pd.DataFrame):
@@ -572,7 +577,7 @@ class Utils:
 			for attribute in category['Attribute']:
 				relations_df.loc[len(relations_df)] = {'Category_id': category['ID'], 'Attribute_id': attribute}
 		relations_df.drop_duplicates(inplace=True)
-		relations_df.index.name = 'Id'
+		relations_df.index.name = 'ID'
 		return relations_df
 	
 	def load_threat_agent_reply_categories(self, df: pd.DataFrame):
@@ -582,7 +587,7 @@ class Utils:
 			for reply in category['Reply']:
 				relations_df.loc[len(relations_df)] = {'Reply_id': reply, 'Category_id': category['ID']}
 		relations_df.drop_duplicates(inplace=True)
-		relations_df.index.name = 'Id'
+		relations_df.index.name = 'ID'
 		return relations_df
 
 	def upload_databases(self, database, app_name=None, neo4j_db='macm'):

@@ -32,7 +32,7 @@
             <div class="category-list">
                 {% for Category in ThreatAgents %}
                     <!-- Hidden category ID -->
-                    <input type="hidden" name="categoryId_{{ Category.category.Category }}" value="{{ Category.category.Id }}">
+                    <input type="hidden" name="categoryId_{{ Category.category.Category }}" value="{{ Category.category.ID }}">
 
                     <div class="col-12 my-3">
                         <div class="card border-0 shadow mb-3">
@@ -54,7 +54,7 @@
                                                     <!-- Display attribute name and value -->
                                                     {{ attribute.Attribute }}: {{ attribute.AttributeValue }}
                                                     <!-- Hidden input to pass the attribute ID -->
-                                                    <input type="hidden" name="attributeId_{{ Category.category.Category }}_{{ attribute.Attribute }}" value="{{ attribute.Id }}">
+                                                    <input type="hidden" name="attributeId_{{ Category.category.Category }}_{{ attribute.Attribute }}" value="{{ attribute.ID }}">
                                                 </li>
                                             {% endfor %}
                                         </ul>
