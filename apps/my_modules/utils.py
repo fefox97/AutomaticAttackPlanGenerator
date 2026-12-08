@@ -639,11 +639,6 @@ class Utils:
 
 			self._catalog_workbook_add_sheet(workbook, name, [h for h, _ in cols], rows(), style, widths)
 
-		self._catalog_workbook_add_sheet(workbook, 'Export Notes', ['Scope', 'Details'], [
-			('MACMChecks', 'Uses the worksheet and column names expected by the existing MACM Checks Reload.'),
-			('Not included', 'Threat Protocols, Threats, Relationships and the original pivot are not reproduced.'),
-			('Upload and Reload', 'Keep the original complete workbook. This export does not replace sheets that are absent.'),
-		], None, (22, 105))
 		buffer = BytesIO()
 		workbook.save(buffer)
 		buffer.seek(0)
