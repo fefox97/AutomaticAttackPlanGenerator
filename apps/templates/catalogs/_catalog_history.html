@@ -17,6 +17,34 @@
                             <td>
                                 {% if revision.Source == 'reload_event' %}
                                 Reload recorded; no descriptive changes were captured.
+                                {% elif revision.Catalog == 'ThreatCatalog' %}
+                                {% if revision.Source == 'baseline' and revision.Snapshot is mapping %}
+                                <div>Starting state</div>
+                                <div>Threat entries: {{ revision.Snapshot.get('ThreatCatalogue', [])|length }}</div>
+                                <div>CAPEC links: {{ revision.Snapshot.get('CapecThreatRel', [])|length }}</div>
+                                {% else %}
+                                {% set entries = {'added': [], 'updated': [], 'removed': []} %}
+                                {% set links = {'added': [], 'updated': [], 'removed': []} %}
+                                {% for action in ['added', 'updated', 'removed'] %}
+                                    {% for item in (revision.Changes or {}).get(action, []) %}
+                                        {# Persisted link changes use the table name and a composite ID. #}
+                                        {% set group = links if item.name == 'CapecThreatRel' and ' / ' in (item.id|string) else entries %}
+                                        {% set ignored = group[action].append(item) %}
+                                    {% endfor %}
+                                {% endfor %}
+                                {% for label, group in [('Threat entries', entries), ('CAPEC links', links)] %}
+                                <details{% if not loop.last %} class="mb-1"{% endif %}>
+                                    <summary>{{ label }}: {{ group.added|length }} added, {{ group.updated|length }} updated, {{ group.removed|length }} removed</summary>
+                                    {% if group.added or group.updated or group.removed %}
+                                    <ul class="mb-0">
+                                        {% for item in group.added %}<li>Added #{{ item.id }}{% if label == 'Threat entries' %} {{ item.name }}{% endif %}</li>{% endfor %}
+                                        {% for item in group.updated %}<li>Updated #{{ item.id }}{% if label == 'Threat entries' %} {{ item.name }}{% endif %}: {{ item.fields|join(', ') }}</li>{% endfor %}
+                                        {% for item in group.removed %}<li>Removed #{{ item.id }}{% if label == 'Threat entries' %} {{ item.name }}{% endif %}</li>{% endfor %}
+                                    </ul>
+                                    {% endif %}
+                                </details>
+                                {% endfor %}
+                                {% endif %}
                                 {% else %}
                                 <details>
                                     <summary>{{ revision.Changes.added|length }} added, {{ revision.Changes.updated|length }} updated, {{ revision.Changes.removed|length }} removed</summary>
