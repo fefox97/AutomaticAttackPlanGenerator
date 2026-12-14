@@ -37,10 +37,10 @@
         <summary class="h6 mb-0">Pending asset type suggestions ({{ pending_suggestions|length }})</summary>
         {% for suggestion in pending_suggestions %}
         <div class="mt-3 border-top pt-3">
-            <h3 class="h6">#{{ suggestion.payload.AssetTypeID }} {{ suggestion.payload.Name }}</h3>
+            <h3 class="h6"><span class="badge text-bg-secondary me-1">{{ suggestion.payload.AssetTypeID }}</span> {{ suggestion.payload.Name }}</h3>
             <p class="mb-1">{{ suggestion.payload.Description or '' }}</p>
-            <p class="small mb-1">Primary: {{ suggestion.payload.PrimaryLabel }} · Secondary: {{ suggestion.payload.SecondaryLabel or 'None' }} · Color: {{ suggestion.payload.Color or 'None' }} · Ports: {{ suggestion.payload.Ports or 'None' }}</p>
-            <p class="small text-muted">Proposed by user #{{ suggestion.proposed_by }} · {{ suggestion.proposed_at.strftime('%Y-%m-%d %H:%M') }} UTC</p>
+            <p class="small mb-1">Primary label: {{ suggestion.payload.PrimaryLabel }} · Secondary label: {{ suggestion.payload.SecondaryLabel or 'None' }} · Color: {{ suggestion.payload.Color or 'None' }} · Ports: {{ suggestion.payload.Ports or 'None' }}</p>
+            <p class="small text-muted">Proposed by {{ proposal_authors.get(suggestion.proposed_by) or 'Unknown user' }} ({{ suggestion.proposed_by }}) · {{ suggestion.proposed_at.strftime('%Y-%m-%d %H:%M') }} UTC</p>
             <form method="post" class="d-flex gap-2">
                 {{ review_form.hidden_tag() }}
                 <button class="btn btn-success btn-sm" type="submit" formaction="{{ url_for('.review_asset_type_suggestion', suggestion_id=suggestion.id, decision='approve') }}">Approve</button>
