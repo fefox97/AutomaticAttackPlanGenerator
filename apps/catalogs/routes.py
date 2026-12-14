@@ -1,5 +1,6 @@
 
 
+from apps.authentication.models import Users
 from apps.catalogs import blueprint
 from datetime import datetime
 
@@ -213,10 +214,15 @@ def _render_asset_types(form=None):
     pending = AssetTypeSuggestion.query.filter_by(status='pending').order_by(
         AssetTypeSuggestion.proposed_at, AssetTypeSuggestion.id
     ).all() if can_review else ()
+    author_ids = {suggestion.proposed_by for suggestion in pending}
+    proposal_authors = dict(db.session.query(Users.id, Users.username).filter(
+        Users.id.in_(author_ids)
+    ).all()) if author_ids else {}
     return render_template("catalogs/asset-types.html", segment=get_segment(request), table=table,
                            catalog_history=_catalog_history('AssetTypesCatalog'),
                            suggestion_form=(form if form is not None else AssetTypeSuggestionForm()) if can_suggest else None,
-                           pending_suggestions=pending, review_form=FlaskForm() if can_review else None)
+                           pending_suggestions=pending, proposal_authors=proposal_authors,
+                           review_form=FlaskForm() if can_review else None)
 
 @blueprint.route('/protocols', methods=['GET'])
 def protocols():
