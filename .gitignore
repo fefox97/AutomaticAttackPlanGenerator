@@ -61,3 +61,6 @@ apps/static/assets/wiki/
 
 ._*
 apps/static/assets/custom_modules/gojs/go-debug.js
+
+# Generated from volt.scss by Flask-Assets
+/apps/static/assets/css/volt-scss.css
