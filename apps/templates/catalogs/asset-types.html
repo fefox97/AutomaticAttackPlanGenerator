@@ -73,28 +73,51 @@
             <div class="card-header d-flex justify-content-between align-items-center">
                 <h2 class="h4 mb-0">Asset Types Table</h2>
                 {% if suggestion_form %}
-                <button class="btn btn-primary" type="button" data-bs-toggle="collapse" data-bs-target="#assetTypeSuggestionForm" aria-controls="assetTypeSuggestionForm" aria-expanded="{{ 'true' if suggestion_form.errors else 'false' }}">Suggest an asset type</button>
+                <button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#assetTypeSuggestionModal" aria-haspopup="dialog">Suggest an asset type</button>
                 {% endif %}
             </div>
 
             {% if suggestion_form %}
-            <div class="collapse{% if suggestion_form.errors %} show{% endif %}" id="assetTypeSuggestionForm">
-                <form method="post" action="{{ url_for('.suggest_asset_type') }}" class="p-3 border-bottom">
-                    {{ suggestion_form.hidden_tag() }}
-                    {% for error in suggestion_form.csrf_token.errors %}
-                    <p class="text-danger">{{ error }}</p>
-                    {% endfor %}
-                    <div class="row g-3">
-                        {% for field in suggestion_form if field.type != 'CSRFTokenField' %}
-                        <div class="col-md-6">
-                            {{ field.label(class_='form-label') }}
-                            {{ field(class_='form-control') }}
-                            {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+            <div class="modal fade" id="assetTypeSuggestionModal" tabindex="-1"
+                 aria-labelledby="assetTypeSuggestionTitle" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable" role="document">
+                    <form class="modal-content" method="post" action="{{ url_for('.suggest_asset_type') }}">
+                        <div class="modal-header">
+                            <h3 class="modal-title h5" id="assetTypeSuggestionTitle">Suggest an asset type</h3>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                         </div>
-                        {% endfor %}
-                    </div>
-                    <button class="btn btn-primary mt-3" type="submit">Submit suggestion</button>
-                </form>
+                        <div class="modal-body">
+                            {{ suggestion_form.hidden_tag() }}
+                            {% for error in suggestion_form.csrf_token.errors %}
+                            <p class="text-danger">{{ error }}</p>
+                            {% endfor %}
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label for="suggestedAssetTypeID" class="form-label">Asset Type ID</label>
+                                    <input type="text" class="form-control" id="suggestedAssetTypeID"
+                                           value="{{ next_proposal_id if next_proposal_id is not none else '' }}"
+                                           aria-describedby="suggestedAssetTypeIDHelp" readonly>
+                                    <div class="form-text" id="suggestedAssetTypeIDHelp">
+                                        {% if next_proposal_id is none %}No new ID is available.
+                                        {% else %}The server assigns the next available ID when you submit.{% endif %}
+                                    </div>
+                                </div>
+                                {% for field in suggestion_form if field.type != 'CSRFTokenField' %}
+                                <div class="col-md-6">
+                                    {{ field.label(class_='form-label') }}
+                                    {{ field(class_='form-control') }}
+                                    {% if field.name == 'Name' %}<div class="form-text">Use PrimaryLabel.Name.</div>{% endif %}
+                                    {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                                </div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button class="btn btn-secondary" type="button" data-bs-dismiss="modal">Cancel</button>
+                            <button class="btn btn-primary" type="submit"{% if next_proposal_id is none %} disabled{% endif %}>Submit suggestion</button>
+                        </div>
+                    </form>
+                </div>
             </div>
             {% endif %}
 
@@ -153,6 +176,14 @@
 
 <!-- Specific Page JS goes HERE  -->
 {% block javascripts %}
+    {% if reopen_suggestion %}
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const modal = document.getElementById('assetTypeSuggestionModal');
+            if (modal) bootstrap.Modal.getOrCreateInstance(modal).show();
+        });
+    </script>
+    {% endif %}
     <script type="text/javascript" src="{{ config.ASSETS_ROOT }}/js/pages/asset-types.js"></script>
     <script type="text/javascript" src="{{ config.ASSETS_ROOT }}/js/theme/color-manager.js"></script>
 {% endblock javascripts %}
