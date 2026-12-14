@@ -53,7 +53,7 @@ services:
       - DIFY_API_URL=${DIFY_API_URL}
       - DIFY_API_KEY=${DIFY_API_KEY}
       - DIFY_USER=${DIFY_USER}
-      - DATABASE_URL=mysql+mysqlconnector://${MYSQL_USER}:${MYSQL_PASSWORD}@db/WebApp
+      - DATABASE_URL=mysql+pymysql://${MYSQL_USER}:${MYSQL_PASSWORD}@db/WebApp
       - DEBUG=${DEBUG}
       - FLASK_APP=${FLASK_APP}
       - FLASK_ENV=${FLASK_ENV}
