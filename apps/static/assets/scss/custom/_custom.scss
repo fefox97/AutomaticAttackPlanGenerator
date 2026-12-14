@@ -1082,3 +1082,10 @@ pre[class*=language-]{
 .auto-layout-inactive {
     background-color: $tertiary; // o il colore che preferisci
 }
+
+// Keep expanded catalog history usable with large revisions.
+.catalog-history-list {
+    max-height: 20rem;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+}

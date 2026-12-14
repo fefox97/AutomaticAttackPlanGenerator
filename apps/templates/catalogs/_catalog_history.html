@@ -18,14 +18,42 @@
                                 {% if revision.Source == 'reload_event' %}
                                 Reload recorded; no descriptive changes were captured.
                                 {% else %}
-                                <details>
-                                    <summary>{{ revision.Changes.added|length }} added, {{ revision.Changes.updated|length }} updated, {{ revision.Changes.removed|length }} removed</summary>
-                                    <ul class="mb-0">
-                                        {% for item in revision.Changes.added %}<li>Added #{{ item.id }} {{ item.name }}</li>{% endfor %}
-                                        {% for item in revision.Changes.updated %}<li>Updated #{{ item.id }} {{ item.name }}: {{ item.fields|join(', ') }}</li>{% endfor %}
-                                        {% for item in revision.Changes.removed %}<li>Removed #{{ item.id }} {{ item.name }}</li>{% endfor %}
+                                {# Existing relationship records carry a table name and a composite ID. #}
+                                {% set relation_tables = {
+                                    'ThreatCatalog': ['CapecThreatRel'],
+                                    'Capec': ['CapecThreatRel', 'CapecToolRel'],
+                                    'ToolCatalog': ['CapecToolRel', 'ToolPhaseRel']
+                                }.get(revision.Catalog, []) %}
+                                {% set entries = {'added': [], 'updated': [], 'removed': []} %}
+                                {% set links = {'added': [], 'updated': [], 'removed': []} %}
+                                {% for action in ['added', 'updated', 'removed'] %}
+                                    {% for item in (revision.Changes or {}).get(action, []) %}
+                                        {% set is_link = item.name in relation_tables and ' / ' in (item.id|string) %}
+                                        {% set group = links if is_link else entries %}
+                                        {% set ignored = group[action].append(item) %}
+                                    {% endfor %}
+                                {% endfor %}
+                                {% set entry_label = 'Threat entries' if revision.Catalog == 'ThreatCatalog' else 'Catalog entries' %}
+                                {% set link_label = 'CAPEC links' if revision.Catalog == 'ThreatCatalog' else 'Relationships' %}
+                                {% set groups = [(entry_label, entries)] + ([(link_label, links)] if relation_tables else []) %}
+                                {% set is_baseline = revision.Source == 'baseline' %}
+                                {% if is_baseline %}<div>Starting state</div>{% endif %}
+                                {% for label, group in groups %}
+                                <details{% if not loop.last %} class="mb-1"{% endif %}>
+                                    {% if is_baseline %}
+                                    <summary>{{ label }}: {{ group.added|length }}</summary>
+                                    {% else %}
+                                    <summary>{{ label }}: {{ group.added|length }} added, {{ group.updated|length }} updated, {{ group.removed|length }} removed</summary>
+                                    {% endif %}
+                                    {% if group.added or group.updated or group.removed %}
+                                    <ul class="mb-0 catalog-history-list" tabindex="0">
+                                        {% for item in group.added %}<li>{% if not is_baseline %}Added {% endif %}#{{ item.id }}{% if item.name and (group is not sameas links or revision.Catalog != 'ThreatCatalog') %} {{ item.name }}{% endif %}</li>{% endfor %}
+                                        {% for item in group.updated %}<li>Updated #{{ item.id }}{% if item.name and (group is not sameas links or revision.Catalog != 'ThreatCatalog') %} {{ item.name }}{% endif %}: {{ item.fields|join(', ') }}</li>{% endfor %}
+                                        {% for item in group.removed %}<li>Removed #{{ item.id }}{% if item.name and (group is not sameas links or revision.Catalog != 'ThreatCatalog') %} {{ item.name }}{% endif %}</li>{% endfor %}
                                     </ul>
+                                    {% endif %}
                                 </details>
+                                {% endfor %}
                                 {% endif %}
                             </td>
                         </tr>
