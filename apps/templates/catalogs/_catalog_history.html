@@ -20,8 +20,24 @@
                                 {% elif revision.Catalog == 'ThreatCatalog' %}
                                 {% if revision.Source == 'baseline' and revision.Snapshot is mapping %}
                                 <div>Starting state</div>
-                                <div>Threat entries: {{ revision.Snapshot.get('ThreatCatalogue', [])|length }}</div>
-                                <div>CAPEC links: {{ revision.Snapshot.get('CapecThreatRel', [])|length }}</div>
+                                {% set threats = revision.Snapshot.get('ThreatCatalogue', []) %}
+                                {% set links = revision.Snapshot.get('CapecThreatRel', []) %}
+                                <details class="mb-1">
+                                    <summary>Threat entries: {{ threats|length }}</summary>
+                                    {% if threats %}
+                                    <ul class="mb-0">
+                                        {% for item in threats %}<li>#{{ item.TID }} {{ item.Threat or '' }}</li>{% endfor %}
+                                    </ul>
+                                    {% endif %}
+                                </details>
+                                <details>
+                                    <summary>CAPEC links: {{ links|length }}</summary>
+                                    {% if links %}
+                                    <ul class="mb-0">
+                                        {% for item in links %}<li>#{{ item.Capec_ID }} / {{ item.TID }}</li>{% endfor %}
+                                    </ul>
+                                    {% endif %}
+                                </details>
                                 {% else %}
                                 {% set entries = {'added': [], 'updated': [], 'removed': []} %}
                                 {% set links = {'added': [], 'updated': [], 'removed': []} %}
