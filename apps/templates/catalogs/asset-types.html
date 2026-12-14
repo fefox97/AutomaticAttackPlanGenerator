@@ -32,12 +32,57 @@
     
     {% include "catalogs/_catalog_history.html" %}
 
+    {% if review_form %}
+    <details class="card border-0 shadow mb-4 p-3">
+        <summary class="h6 mb-0">Pending asset type suggestions ({{ pending_suggestions|length }})</summary>
+        {% for suggestion in pending_suggestions %}
+        <div class="mt-3 border-top pt-3">
+            <h3 class="h6">#{{ suggestion.payload.AssetTypeID }} {{ suggestion.payload.Name }}</h3>
+            <p class="mb-1">{{ suggestion.payload.Description or '' }}</p>
+            <p class="small mb-1">Primary: {{ suggestion.payload.PrimaryLabel }} · Secondary: {{ suggestion.payload.SecondaryLabel or 'None' }} · Color: {{ suggestion.payload.Color or 'None' }} · Ports: {{ suggestion.payload.Ports or 'None' }}</p>
+            <p class="small text-muted">Proposed by user #{{ suggestion.proposed_by }} · {{ suggestion.proposed_at.strftime('%Y-%m-%d %H:%M') }} UTC</p>
+            <form method="post" class="d-flex gap-2">
+                {{ review_form.hidden_tag() }}
+                <button class="btn btn-success btn-sm" type="submit" formaction="{{ url_for('.review_asset_type_suggestion', suggestion_id=suggestion.id, decision='approve') }}">Approve</button>
+                <button class="btn btn-outline-danger btn-sm" type="submit" formaction="{{ url_for('.review_asset_type_suggestion', suggestion_id=suggestion.id, decision='reject') }}">Reject</button>
+            </form>
+        </div>
+        {% else %}
+        <p class="mt-3 mb-0">No pending suggestions.</p>
+        {% endfor %}
+    </details>
+    {% endif %}
+
     <div class="col-12">
         <div class="card border-0 shadow">
             
             <div class="card-header d-flex justify-content-between align-items-center">
                 <h2 class="h4 mb-0">Asset Types Table</h2>
+                {% if suggestion_form %}
+                <button class="btn btn-primary" type="button" data-bs-toggle="collapse" data-bs-target="#assetTypeSuggestionForm" aria-controls="assetTypeSuggestionForm" aria-expanded="{{ 'true' if suggestion_form.errors else 'false' }}">Suggest an asset type</button>
+                {% endif %}
             </div>
+
+            {% if suggestion_form %}
+            <div class="collapse{% if suggestion_form.errors %} show{% endif %}" id="assetTypeSuggestionForm">
+                <form method="post" action="{{ url_for('.suggest_asset_type') }}" class="p-3 border-bottom">
+                    {{ suggestion_form.hidden_tag() }}
+                    {% for error in suggestion_form.csrf_token.errors %}
+                    <p class="text-danger">{{ error }}</p>
+                    {% endfor %}
+                    <div class="row g-3">
+                        {% for field in suggestion_form if field.type != 'CSRFTokenField' %}
+                        <div class="col-md-6">
+                            {{ field.label(class_='form-label') }}
+                            {{ field(class_='form-control') }}
+                            {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                    <button class="btn btn-primary mt-3" type="submit">Submit suggestion</button>
+                </form>
+            </div>
+            {% endif %}
 
             <div class="card-body">
 
