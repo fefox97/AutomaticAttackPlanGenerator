@@ -1,14 +1,21 @@
 
 
 from apps.catalogs import blueprint
-from flask import request
+from datetime import datetime
+
+from flask import abort, flash, redirect, request, url_for
+from flask_wtf import FlaskForm
+from sqlalchemy.exc import IntegrityError
+from wtforms import IntegerField, StringField, TextAreaField
+from wtforms.validators import InputRequired, Length, NumberRange, Optional, Regexp, ValidationError
 from flask import current_app as app
 from apps.databases.models import AssetTypes, CatalogRevision, Capec, MacmChecks, MethodologyCatalogue, Protocols, ThreatCatalogue, \
     ToolCatalogue
 
 from flask_security import auth_required, current_user
 
-from apps import render_template
+from apps import db, render_template
+from apps.databases.models import AssetTypeSuggestion
 
 def _catalog_history(catalog):
     if not current_user.is_authenticated or not (current_user.has_role('editor') or current_user.has_role('admin')):
@@ -63,16 +70,153 @@ def tools():
         table = None
     return render_template(f"catalogs/tools.html", segment=get_segment(request), table=table, catalog_history=_catalog_history('ToolCatalog'))
 
+def _strip_text(value):
+    return value.strip() if isinstance(value, str) else value
+
+
+class AssetTypeSuggestionForm(FlaskForm):
+    AssetTypeID = IntegerField('Asset Type ID', validators=[InputRequired(), NumberRange(min=1, max=2**31 - 1)])
+    Name = StringField('Name', filters=[_strip_text], validators=[InputRequired(), Length(min=1, max=160)])
+    Description = TextAreaField('Description', filters=[_strip_text], validators=[Optional(), Length(max=4000)])
+    PrimaryLabel = StringField('Primary label', filters=[_strip_text], validators=[
+        InputRequired(), Regexp(r'\A[A-Za-z_][A-Za-z0-9_]{0,79}\Z', message='Enter one identifier using letters, digits or underscores.'),
+    ])
+    SecondaryLabel = StringField('Secondary label', filters=[_strip_text], validators=[
+        Optional(), Regexp(r'\A[A-Za-z_][A-Za-z0-9_]{0,79}\Z', message='Enter one identifier using letters, digits or underscores.'),
+    ])
+    Color = StringField('Color (#RRGGBB)', filters=[_strip_text], validators=[
+        Optional(), Regexp(r'\A#[0-9A-Fa-f]{6}\Z', message='Enter a six-digit hex color, for example #336699.'),
+    ])
+    Ports = StringField('Ports (comma-separated)', filters=[_strip_text], validators=[
+        Optional(), Length(max=255), Regexp(r'\A[0-9]{1,5}(?: *, *[0-9]{1,5})*\Z', message='Enter comma-separated port numbers.'),
+    ])
+
+    def validate_Ports(self, field):
+        if field.data and any(port.strip().isdigit() and not 1 <= int(port.strip()) <= 65535 for port in field.data.split(',')):
+            raise ValidationError('Port numbers must be between 1 and 65535.')
+
+
+def _asset_type_suggestion_payload(form):
+    return {field: getattr(form, field).data or None for field in (
+        'AssetTypeID', 'Name', 'Description', 'PrimaryLabel', 'SecondaryLabel', 'Color', 'Ports'
+    )}
+
+
+def _asset_type_exists(payload, assets):
+    name = payload['Name'].strip().casefold()
+    return any(asset.AssetTypeID == payload['AssetTypeID'] or asset.Name.strip().casefold() == name
+               for asset in assets)
+
+
+@blueprint.post('/asset-types/suggestions')
+@auth_required()
+def suggest_asset_type():
+    if not current_user.has_role('catalog-contributor'):
+        abort(403)
+    form = AssetTypeSuggestionForm()
+    if not form.validate_on_submit():
+        return _render_asset_types(form), 400
+    payload = _asset_type_suggestion_payload(form)
+    if _asset_type_exists(payload, AssetTypes.query.all()):
+        form.Name.errors.append('An asset type with this ID or name already exists.')
+        return _render_asset_types(form), 409
+    db.session.add(AssetTypeSuggestion(payload=payload, proposed_by=current_user.id))
+    db.session.commit()
+    flash('Suggestion submitted for review.', 'success')
+    return redirect(url_for('.asset_types'))
+
+
+def _approve_asset_type(suggestion):
+    from apps.my_modules.utils import Utils
+
+    # Take catalog and revision locks in the same order as Reload.
+    assets = AssetTypes.query.order_by(AssetTypes.AssetTypeID).with_for_update().all()
+    if _asset_type_exists(suggestion.payload, assets):
+        raise ValueError('An asset type with this ID or name already exists.')
+    catalog = 'AssetTypesCatalog'
+    last = CatalogRevision.query.filter_by(Catalog=catalog).order_by(
+        CatalogRevision.Version.desc()
+    ).with_for_update().first()
+    version = last.Version if last else 0
+    table = AssetTypes.__tablename__
+    columns = [column.name for column in AssetTypes.__table__.columns]
+    before = {table: [{column: getattr(asset, column) for column in columns} for asset in assets]}
+    groups = [(AssetTypes, None, ('AssetTypeID',), 'Name')]
+
+    def record(snapshot, previous, source, actor):
+        nonlocal version
+        version += 1
+        db.session.add(CatalogRevision(
+            Catalog=catalog, Version=version, Snapshot=snapshot, Actor=actor, Source=source,
+            Changes=Utils._catalog_history_changes(previous, snapshot, groups),
+        ))
+
+    if last is None:
+        record(before, {}, 'baseline', None)
+    elif last.Snapshot != before:
+        record(before, last.Snapshot or {}, 'outside_reload', None)
+    after = {table: sorted(before[table] + [dict(suggestion.payload)], key=lambda row: row['AssetTypeID'])}
+    db.session.add(AssetTypes(**suggestion.payload))
+    record(after, before, 'suggestion_approved', str(current_user.id))
+
+
+@blueprint.post('/asset-types/suggestions/<int:suggestion_id>/<decision>')
+@auth_required()
+def review_asset_type_suggestion(suggestion_id, decision):
+    if not current_user.has_role('editor'):
+        abort(403)
+    if decision not in ('approve', 'reject'):
+        abort(404)
+    if not FlaskForm().validate_on_submit():
+        abort(400)
+    suggestion = AssetTypeSuggestion.query.filter_by(id=suggestion_id).with_for_update().first()
+    if suggestion is None:
+        abort(404)
+    if suggestion.status != 'pending':
+        db.session.rollback()
+        flash('This suggestion has already been reviewed.', 'warning')
+        return redirect(url_for('.asset_types'))
+    try:
+        if decision == 'approve':
+            _approve_asset_type(suggestion)
+        suggestion.status = 'approved' if decision == 'approve' else 'rejected'
+        suggestion.reviewed_by = current_user.id
+        suggestion.reviewed_at = datetime.utcnow()
+        db.session.commit()
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), 'warning')
+        return redirect(url_for('.asset_types'))
+    except IntegrityError:
+        db.session.rollback()
+        flash('The catalog changed during review. Reload the page and try again.', 'warning')
+        return redirect(url_for('.asset_types'))
+    flash('Suggestion approved.' if decision == 'approve' else 'Suggestion rejected.', 'success')
+    return redirect(url_for('.asset_types'))
+
+
 @blueprint.route('/asset-types', methods=['GET'])
 def asset_types():
+    return _render_asset_types()
+
+
+def _render_asset_types(form=None):
     try:
         table = AssetTypes.query.all()
         if len(table) == 0:
             table = None
     except:
         table = None
+
+    can_suggest = current_user.is_authenticated and current_user.has_role('catalog-contributor')
+    can_review = current_user.is_authenticated and current_user.has_role('editor')
+    pending = AssetTypeSuggestion.query.filter_by(status='pending').order_by(
+        AssetTypeSuggestion.proposed_at, AssetTypeSuggestion.id
+    ).all() if can_review else ()
     return render_template("catalogs/asset-types.html", segment=get_segment(request), table=table,
-                           catalog_history=_catalog_history('AssetTypesCatalog'))
+                           catalog_history=_catalog_history('AssetTypesCatalog'),
+                           suggestion_form=(form if form is not None else AssetTypeSuggestionForm()) if can_suggest else None,
+                           pending_suggestions=pending, review_form=FlaskForm() if can_review else None)
 
 @blueprint.route('/protocols', methods=['GET'])
 def protocols():
