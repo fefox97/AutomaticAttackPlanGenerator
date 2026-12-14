@@ -167,12 +167,12 @@ def suggest_asset_type():
     return redirect(url_for('.asset_types'))
 
 
-def _approve_asset_type(suggestion, assets):
+def _approve_asset_type(payload, assets):
     from apps.my_modules.utils import Utils
 
-    if not _asset_type_name_matches_primary_label(suggestion.payload['Name'], suggestion.payload.get('PrimaryLabel')):
+    if not _asset_type_name_matches_primary_label(payload['Name'], payload.get('PrimaryLabel')):
         raise ValueError('The asset type name must start with its primary label followed by a dot.')
-    if _asset_type_exists(suggestion.payload, assets):
+    if _asset_type_exists(payload, assets):
         raise ValueError('An asset type with this ID or name already exists.')
     catalog = 'AssetTypesCatalog'
     last = CatalogRevision.query.filter_by(Catalog=catalog).order_by(
@@ -196,8 +196,8 @@ def _approve_asset_type(suggestion, assets):
         record(before, {}, 'baseline', None)
     elif last.Snapshot != before:
         record(before, last.Snapshot or {}, 'outside_reload', None)
-    after = {table: sorted(before[table] + [dict(suggestion.payload)], key=lambda row: row['AssetTypeID'])}
-    db.session.add(AssetTypes(**suggestion.payload))
+    after = {table: sorted(before[table] + [payload], key=lambda row: row['AssetTypeID'])}
+    db.session.add(AssetTypes(**payload))
     record(after, before, 'suggestion_approved', str(current_user.id))
 
 
@@ -208,7 +208,7 @@ def review_asset_type_suggestion(suggestion_id, decision):
         abort(403)
     if decision not in ('approve', 'reject'):
         abort(404)
-    if not FlaskForm().validate_on_submit():
+    if decision == 'reject' and not FlaskForm().validate_on_submit():
         abort(400)
     try:
         # Approval follows the catalog-first lock order used by submission and Reload.
@@ -221,15 +221,21 @@ def review_asset_type_suggestion(suggestion_id, decision):
             flash('This suggestion has already been reviewed.', 'warning')
             return redirect(url_for('.asset_types'))
         if decision == 'approve':
-            _approve_asset_type(suggestion, assets)
+            edit_form = AssetTypeSuggestionForm(prefix=f'review-{suggestion.id}-')
+            if not edit_form.validate_on_submit():
+                db.session.rollback()
+                return _render_asset_types(approval_form=edit_form, approval_id=suggestion_id), 400
+            payload = _asset_type_suggestion_payload(edit_form, suggestion.payload['AssetTypeID'])
+            try:
+                _approve_asset_type(payload, assets)
+            except ValueError as exc:
+                db.session.rollback()
+                edit_form.Name.errors.append(str(exc))
+                return _render_asset_types(approval_form=edit_form, approval_id=suggestion_id), 409
         suggestion.status = 'approved' if decision == 'approve' else 'rejected'
         suggestion.reviewed_by = current_user.id
         suggestion.reviewed_at = datetime.utcnow()
         db.session.commit()
-    except ValueError as exc:
-        db.session.rollback()
-        flash(str(exc), 'warning')
-        return redirect(url_for('.asset_types'))
     except (IntegrityError, OperationalError):
         db.session.rollback()
         flash('The catalog changed during review. Reload the page and try again.', 'warning')
@@ -243,7 +249,7 @@ def asset_types():
     return _render_asset_types()
 
 
-def _render_asset_types(form=None):
+def _render_asset_types(form=None, approval_form=None, approval_id=None):
     try:
         table = AssetTypes.query.all()
         if len(table) == 0:
@@ -259,12 +265,18 @@ def _render_asset_types(form=None):
     proposal_authors = dict(db.session.query(Users.id, Users.username).filter(
         Users.id.in_(author_ids)
     ).all()) if author_ids else {}
+    approval_forms = {
+        suggestion.id: approval_form if suggestion.id == approval_id else
+        AssetTypeSuggestionForm(prefix=f'review-{suggestion.id}-', data=suggestion.payload)
+        for suggestion in pending
+    } if can_review else {}
     return render_template("catalogs/asset-types.html", segment=get_segment(request), table=table,
                            catalog_history=_catalog_history('AssetTypesCatalog'),
                            suggestion_form=(form if form is not None else AssetTypeSuggestionForm()) if can_suggest else None,
                            next_proposal_id=next_proposal_id,
                            reopen_suggestion=form is not None,
                            pending_suggestions=pending if can_review else (), proposal_authors=proposal_authors,
+                           approval_forms=approval_forms, reopen_approval_id=approval_id,
                            review_form=FlaskForm() if can_review else None)
 
 @blueprint.route('/protocols', methods=['GET'])
