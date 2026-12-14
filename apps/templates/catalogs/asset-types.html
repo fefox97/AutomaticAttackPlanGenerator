@@ -53,6 +53,7 @@
                                 <th>Secondary Label</th>
                                 <th>Description</th>
                                 <th>Ports</th>
+                                {% if can_edit_asset_types %}<th class="asset-type-actions noVis">Actions</th>{% endif %}
                             </tr>
                         </thead>
                         <tbody>
@@ -64,6 +65,14 @@
                                     <td>{{ row.SecondaryLabel }}</td>
                                     <td>{{ row.Description if row.Description }}</td>
                                     <td>{{ row.Ports if row.Ports }}</td>
+                                    {% if can_edit_asset_types %}
+                                    <td class="text-nowrap">
+                                        <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal"
+                                                data-bs-target="#editAsset{{ row.AssetTypeID }}">Edit</button>
+                                        <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal"
+                                                data-bs-target="#deleteAsset{{ row.AssetTypeID }}">Delete</button>
+                                    </td>
+                                    {% endif %}
                                 </tr>
                             {% endfor %}
                         </tbody>
@@ -75,6 +84,7 @@
                                 <th>Secondary Label</th>
                                 <th>Description</th>
                                 <th>Ports</th>
+                                {% if can_edit_asset_types %}<th class="asset-type-actions noVis">Actions</th>{% endif %}
                             </tr>
                         </tfoot>
                     </table> 
@@ -90,6 +100,9 @@
         </div>
     </div>
 
+{% if can_edit_asset_types and table %}
+    {% include "catalogs/_asset_type_actions.html" %}
+{% endif %}
 {% endblock content %}
 
 <!-- Specific Page JS goes HERE  -->

@@ -12,7 +12,7 @@
                         <tr>
                             <td>{{ revision.Version }}</td>
                             <td>{{ revision.RecordedAt.strftime('%Y-%m-%d %H:%M') }}</td>
-                            <td>{{ {'baseline': 'Starting catalog', 'outside_reload': 'Changes outside Reload', 'reload': 'Reload', 'reload_event': 'Reload', 'descriptive_reload': 'Reload'}.get(revision.Source, revision.Source) }}</td>
+                            <td>{{ {'baseline': 'Starting catalog', 'outside_reload': 'Changes outside Reload', 'reload': 'Reload', 'reload_event': 'Reload', 'descriptive_reload': 'Reload', 'editor_edit': 'Editor update', 'editor_delete': 'Editor deletion'}.get(revision.Source, revision.Source) }}</td>
                             <td>{{ 'System' if revision.Source == 'baseline' else (revision.Actor or 'Not recorded') }}</td>
                             <td>
                                 {% if revision.Source == 'reload_event' %}

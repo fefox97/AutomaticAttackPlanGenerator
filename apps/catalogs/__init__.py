@@ -7,3 +7,5 @@ blueprint = Blueprint(
     __name__,
     url_prefix='/catalogs',
 )
+
+from . import asset_type_actions  # Register catalog editor routes.

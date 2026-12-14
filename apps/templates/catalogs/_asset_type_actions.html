@@ -1,0 +1,55 @@
+{% for row in table %}
+{% set form = asset_type_edit_form(row) %}
+<div class="modal fade" id="editAsset{{ row.AssetTypeID }}" tabindex="-1"
+     aria-labelledby="editAssetTitle{{ row.AssetTypeID }}" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <form class="modal-content" method="post" action="{{ url_for('.change_asset_type', asset_id=row.AssetTypeID, operation='edit') }}">
+            <div class="modal-header">
+                <h3 class="modal-title h5" id="editAssetTitle{{ row.AssetTypeID }}">Edit asset type</h3>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                {{ form.hidden_tag() }}
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label" for="editAssetID{{ row.AssetTypeID }}">Asset Type ID</label>
+                        <input id="editAssetID{{ row.AssetTypeID }}" class="form-control" value="{{ row.AssetTypeID }}" readonly>
+                    </div>
+                    {% for field in form if field.type not in ('CSRFTokenField', 'HiddenField') %}
+                    <div class="col-md-6">
+                        {{ field.label(class_='form-label') }}
+                        {{ field(class_='form-control') }}
+                        {% if field.name == form.Name.name %}<div class="form-text">Use PrimaryLabel.Name.</div>{% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" type="button" data-bs-dismiss="modal">Cancel</button>
+                <button class="btn btn-primary" type="submit">Save changes</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+{% set form = asset_type_delete_form(row) %}
+<div class="modal fade" id="deleteAsset{{ row.AssetTypeID }}" tabindex="-1"
+     aria-labelledby="deleteAssetTitle{{ row.AssetTypeID }}" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" method="post" action="{{ url_for('.change_asset_type', asset_id=row.AssetTypeID, operation='delete') }}">
+            <div class="modal-header">
+                <h3 class="modal-title h5" id="deleteAssetTitle{{ row.AssetTypeID }}">Delete asset type?</h3>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                {{ form.hidden_tag() }}
+                <p class="mb-0">Remove <strong>{{ row.Name }}</strong> (ID {{ row.AssetTypeID }}) from the catalog? An entry in use cannot be deleted.</p>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" type="button" data-bs-dismiss="modal">Cancel</button>
+                <button class="btn btn-danger" type="submit" name="confirmed" value="yes">Delete asset type</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endfor %}
