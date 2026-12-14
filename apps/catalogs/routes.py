@@ -6,9 +6,9 @@ from datetime import datetime
 
 from flask import abort, flash, redirect, request, url_for
 from flask_wtf import FlaskForm
-from sqlalchemy.exc import IntegrityError
-from wtforms import IntegerField, StringField, TextAreaField
-from wtforms.validators import InputRequired, Length, NumberRange, Optional, Regexp, ValidationError
+from sqlalchemy.exc import IntegrityError, OperationalError
+from wtforms import StringField, TextAreaField
+from wtforms.validators import InputRequired, Length, Optional, Regexp, ValidationError
 from flask import current_app as app
 from apps.databases.models import AssetTypes, CatalogRevision, Capec, MacmChecks, MethodologyCatalogue, Protocols, ThreatCatalogue, \
     ToolCatalogue
@@ -75,8 +75,12 @@ def _strip_text(value):
     return value.strip() if isinstance(value, str) else value
 
 
+def _asset_type_name_matches_primary_label(name, primary_label):
+    prefix, dot, suffix = (name or '').partition('.')
+    return bool(primary_label and dot and suffix.strip() and prefix == primary_label)
+
+
 class AssetTypeSuggestionForm(FlaskForm):
-    AssetTypeID = IntegerField('Asset Type ID', validators=[InputRequired(), NumberRange(min=1, max=2**31 - 1)])
     Name = StringField('Name', filters=[_strip_text], validators=[InputRequired(), Length(min=1, max=160)])
     Description = TextAreaField('Description', filters=[_strip_text], validators=[Optional(), Length(max=4000)])
     PrimaryLabel = StringField('Primary label', filters=[_strip_text], validators=[
@@ -92,15 +96,38 @@ class AssetTypeSuggestionForm(FlaskForm):
         Optional(), Length(max=255), Regexp(r'\A[0-9]{1,5}(?: *, *[0-9]{1,5})*\Z', message='Enter comma-separated port numbers.'),
     ])
 
+    def validate_Name(self, field):
+        if not _asset_type_name_matches_primary_label(field.data, self.PrimaryLabel.data):
+            raise ValidationError('Use PrimaryLabel.Name: the part before the first dot must match the primary label.')
+
     def validate_Ports(self, field):
         if field.data and any(port.strip().isdigit() and not 1 <= int(port.strip()) <= 65535 for port in field.data.split(',')):
             raise ValidationError('Port numbers must be between 1 and 65535.')
 
 
-def _asset_type_suggestion_payload(form):
-    return {field: getattr(form, field).data or None for field in (
-        'AssetTypeID', 'Name', 'Description', 'PrimaryLabel', 'SecondaryLabel', 'Color', 'Ports'
-    )}
+def _asset_type_suggestion_payload(form, next_id):
+    return {'AssetTypeID': next_id, **{
+        field: getattr(form, field).data or None
+        for field in ('Name', 'Description', 'PrimaryLabel', 'SecondaryLabel', 'Color', 'Ports')
+    }}
+
+
+def _next_asset_type_id(assets, pending):
+    latest = max(
+        max((asset.AssetTypeID for asset in assets), default=0),
+        max((suggestion.payload['AssetTypeID'] for suggestion in pending), default=0),
+    )
+    return latest + 1 if latest < 2**31 - 1 else None
+
+
+def _lock_asset_types():
+    return AssetTypes.query.order_by(AssetTypes.AssetTypeID).with_for_update().all()
+
+
+def _pending_asset_type_suggestions():
+    return AssetTypeSuggestion.query.filter_by(status='pending').order_by(
+        AssetTypeSuggestion.proposed_at, AssetTypeSuggestion.id
+    )
 
 
 def _asset_type_exists(payload, assets):
@@ -117,21 +144,34 @@ def suggest_asset_type():
     form = AssetTypeSuggestionForm()
     if not form.validate_on_submit():
         return _render_asset_types(form), 400
-    payload = _asset_type_suggestion_payload(form)
-    if _asset_type_exists(payload, AssetTypes.query.all()):
-        form.Name.errors.append('An asset type with this ID or name already exists.')
-        return _render_asset_types(form), 409
-    db.session.add(AssetTypeSuggestion(payload=payload, proposed_by=current_user.id))
-    db.session.commit()
+    try:
+        # Serialize allocation with other suggestions, approvals, and catalog Reload.
+        assets = _lock_asset_types()
+        pending = _pending_asset_type_suggestions().with_for_update().all()
+        next_id = _next_asset_type_id(assets, pending)
+        if next_id is None:
+            db.session.rollback()
+            return _render_asset_types(form), 409
+        payload = _asset_type_suggestion_payload(form, next_id)
+        if _asset_type_exists(payload, assets):
+            db.session.rollback()
+            form.Name.errors.append('An asset type with this name already exists.')
+            return _render_asset_types(form), 409
+        db.session.add(AssetTypeSuggestion(payload=payload, proposed_by=current_user.id))
+        db.session.commit()
+    except (IntegrityError, OperationalError):
+        db.session.rollback()
+        flash('The catalog changed during submission. Open the form and try again.', 'warning')
+        return redirect(url_for('.asset_types'))
     flash('Suggestion submitted for review.', 'success')
     return redirect(url_for('.asset_types'))
 
 
-def _approve_asset_type(suggestion):
+def _approve_asset_type(suggestion, assets):
     from apps.my_modules.utils import Utils
 
-    # Take catalog and revision locks in the same order as Reload.
-    assets = AssetTypes.query.order_by(AssetTypes.AssetTypeID).with_for_update().all()
+    if not _asset_type_name_matches_primary_label(suggestion.payload['Name'], suggestion.payload.get('PrimaryLabel')):
+        raise ValueError('The asset type name must start with its primary label followed by a dot.')
     if _asset_type_exists(suggestion.payload, assets):
         raise ValueError('An asset type with this ID or name already exists.')
     catalog = 'AssetTypesCatalog'
@@ -170,16 +210,18 @@ def review_asset_type_suggestion(suggestion_id, decision):
         abort(404)
     if not FlaskForm().validate_on_submit():
         abort(400)
-    suggestion = AssetTypeSuggestion.query.filter_by(id=suggestion_id).with_for_update().first()
-    if suggestion is None:
-        abort(404)
-    if suggestion.status != 'pending':
-        db.session.rollback()
-        flash('This suggestion has already been reviewed.', 'warning')
-        return redirect(url_for('.asset_types'))
     try:
+        # Approval follows the catalog-first lock order used by submission and Reload.
+        assets = _lock_asset_types() if decision == 'approve' else None
+        suggestion = AssetTypeSuggestion.query.filter_by(id=suggestion_id).with_for_update().first()
+        if suggestion is None:
+            abort(404)
+        if suggestion.status != 'pending':
+            db.session.rollback()
+            flash('This suggestion has already been reviewed.', 'warning')
+            return redirect(url_for('.asset_types'))
         if decision == 'approve':
-            _approve_asset_type(suggestion)
+            _approve_asset_type(suggestion, assets)
         suggestion.status = 'approved' if decision == 'approve' else 'rejected'
         suggestion.reviewed_by = current_user.id
         suggestion.reviewed_at = datetime.utcnow()
@@ -188,7 +230,7 @@ def review_asset_type_suggestion(suggestion_id, decision):
         db.session.rollback()
         flash(str(exc), 'warning')
         return redirect(url_for('.asset_types'))
-    except IntegrityError:
+    except (IntegrityError, OperationalError):
         db.session.rollback()
         flash('The catalog changed during review. Reload the page and try again.', 'warning')
         return redirect(url_for('.asset_types'))
@@ -211,17 +253,18 @@ def _render_asset_types(form=None):
 
     can_suggest = current_user.is_authenticated and current_user.has_role('catalog-contributor')
     can_review = current_user.is_authenticated and current_user.has_role('editor')
-    pending = AssetTypeSuggestion.query.filter_by(status='pending').order_by(
-        AssetTypeSuggestion.proposed_at, AssetTypeSuggestion.id
-    ).all() if can_review else ()
-    author_ids = {suggestion.proposed_by for suggestion in pending}
+    pending = _pending_asset_type_suggestions().all() if can_review or can_suggest else ()
+    next_proposal_id = _next_asset_type_id(table or (), pending) if can_suggest else None
+    author_ids = {suggestion.proposed_by for suggestion in pending} if can_review else set()
     proposal_authors = dict(db.session.query(Users.id, Users.username).filter(
         Users.id.in_(author_ids)
     ).all()) if author_ids else {}
     return render_template("catalogs/asset-types.html", segment=get_segment(request), table=table,
                            catalog_history=_catalog_history('AssetTypesCatalog'),
                            suggestion_form=(form if form is not None else AssetTypeSuggestionForm()) if can_suggest else None,
-                           pending_suggestions=pending, proposal_authors=proposal_authors,
+                           next_proposal_id=next_proposal_id,
+                           reopen_suggestion=form is not None,
+                           pending_suggestions=pending if can_review else (), proposal_authors=proposal_authors,
                            review_form=FlaskForm() if can_review else None)
 
 @blueprint.route('/protocols', methods=['GET'])
