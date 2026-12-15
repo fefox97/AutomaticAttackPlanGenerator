@@ -112,6 +112,13 @@ class AssetTypeSuggestion(db.Model):
     reviewed_at = db.Column(db.DateTime)
 
 
+class CatalogSuggestionReservation(db.Model):
+    __tablename__ = 'CatalogSuggestionReservations'
+
+    catalog = db.Column(db.String(48), primary_key=True)
+    entry_id = db.Column(db.Integer, primary_key=True)
+
+
 class AssetTypes(db.Model):
     
     __tablename__ = 'AssetTypes'

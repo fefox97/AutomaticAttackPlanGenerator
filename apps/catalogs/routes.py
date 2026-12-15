@@ -17,6 +17,7 @@ from flask_security import auth_required, current_user
 
 from apps import db, render_template
 from apps.databases.models import AssetTypeSuggestion
+from apps.catalogs.catalog_suggestions import catalog_suggestions, pending_suggestions, release_id, reserve_id
 
 def _catalog_history(catalog):
     if not current_user.is_authenticated or not (current_user.has_role('editor') or current_user.has_role('admin')):
@@ -125,9 +126,7 @@ def _lock_asset_types():
 
 
 def _pending_asset_type_suggestions():
-    return AssetTypeSuggestion.query.filter_by(status='pending').order_by(
-        AssetTypeSuggestion.proposed_at, AssetTypeSuggestion.id
-    )
+    return pending_suggestions('asset-types')
 
 
 def _asset_type_exists(payload, assets):
@@ -157,7 +156,8 @@ def suggest_asset_type():
             db.session.rollback()
             form.Name.errors.append('An asset type with this name already exists.')
             return _render_asset_types(form), 409
-        db.session.add(AssetTypeSuggestion(payload=payload, proposed_by=current_user.id))
+        reserve_id('asset-types', next_id)
+        db.session.add(AssetTypeSuggestion(payload={**payload, '_catalog': 'asset-types'}, proposed_by=current_user.id))
         db.session.commit()
     except (IntegrityError, OperationalError):
         db.session.rollback()
@@ -213,7 +213,7 @@ def review_asset_type_suggestion(suggestion_id, decision):
     try:
         # Approval follows the catalog-first lock order used by submission and Reload.
         assets = _lock_asset_types() if decision == 'approve' else None
-        suggestion = AssetTypeSuggestion.query.filter_by(id=suggestion_id).with_for_update().first()
+        suggestion = catalog_suggestions('asset-types').filter_by(id=suggestion_id).with_for_update().first()
         if suggestion is None:
             abort(404)
         if suggestion.status != 'pending':
@@ -235,6 +235,7 @@ def review_asset_type_suggestion(suggestion_id, decision):
         suggestion.status = 'approved' if decision == 'approve' else 'rejected'
         suggestion.reviewed_by = current_user.id
         suggestion.reviewed_at = datetime.utcnow()
+        release_id('asset-types', suggestion.payload['AssetTypeID'])
         db.session.commit()
     except (IntegrityError, OperationalError):
         db.session.rollback()
