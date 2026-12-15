@@ -15,23 +15,23 @@
                 {{ catalog_entry_form.entry_id(id=target ~ 'ID') }}
                 {{ catalog_entry_form.revision(id=target ~ 'Revision') }}
                 {% if operation == 'edit' %}
-                {% if catalog_can_edit_id %}
                 <div class="mb-3">
                     <label class="form-label" for="{{ target }}NewID">Entry ID</label>
-                    <input type="number" class="form-control" id="{{ target }}NewID" name="new_entry_id"
-                           data-entry-id min="1" max="2147483647" step="1" required>
+                    <input type="{{ 'text' if catalog_id_is_text else 'number' }}" class="form-control" id="{{ target }}NewID" name="new_entry_id"
+                           data-entry-id {% if not catalog_id_is_text %}min="1" max="2147483647" step="1"{% else %}maxlength="100"{% endif %} required>
                 </div>
-                {% else %}
-                <p class="small text-muted">Entry ID: <span data-entry-id></span></p>
-                {% endif %}
-                {% for field, label, multiline, required in catalog_action_fields %}
+                {% for field, label, kind, required in catalog_action_fields %}
                 <div class="mb-3">
                     <label class="form-label" for="{{ target }}{{ field }}">{{ label }}</label>
-                    {% if multiline %}
-                    <textarea class="form-control" rows="3" maxlength="4000" id="{{ target }}{{ field }}" name="{{ field }}"></textarea>
+                    {% if kind == 'boolean' %}
+                    <select class="form-select" id="{{ target }}{{ field }}" name="{{ field }}" {% if required %}required{% endif %}>
+                        <option value="">Not set</option><option value="true">Yes</option><option value="false">No</option>
+                    </select>
+                    {% elif kind in ('text', 'json') %}
+                    <textarea class="form-control" rows="3" id="{{ target }}{{ field }}" name="{{ field }}" {% if required %}required{% endif %}></textarea>
+                    {% if kind == 'json' %}<div class="form-text">Enter a valid JSON value.</div>{% endif %}
                     {% else %}
-                    <input class="form-control" id="{{ target }}{{ field }}" name="{{ field }}"
-                           maxlength="{{ 1024 if field == 'Link' else 255 }}" {% if required %}required{% endif %}>
+                    <input type="number" class="form-control" id="{{ target }}{{ field }}" name="{{ field }}" {% if required %}required{% endif %}>
                     {% endif %}
                 </div>
                 {% endfor %}

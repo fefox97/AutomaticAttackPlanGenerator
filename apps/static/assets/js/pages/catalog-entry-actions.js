@@ -28,7 +28,7 @@ for (const modal of document.querySelectorAll('#catalogEntryEdit, #catalogEntryD
         if (!name) {
             for (const [field, value] of Object.entries(entry.values)) {
                 const input = form.elements.namedItem(field);
-                if (input) input.value = value ?? '';
+                if (input) input.value = value == null ? '' : (typeof value === 'object' ? JSON.stringify(value) : String(value));
             }
         }
         submit.disabled = Boolean(name && entry.delete_reason);

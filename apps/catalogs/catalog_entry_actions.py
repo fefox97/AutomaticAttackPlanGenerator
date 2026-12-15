@@ -1,4 +1,4 @@
-"""Editorial actions on existing entries in the public catalog pages."""
+"""Editing and versioning of published catalog entries."""
 import hashlib
 import json
 import re
@@ -8,16 +8,17 @@ from urllib.parse import urlsplit
 from flask import abort, flash, redirect, request, url_for
 from flask_security import auth_required, current_user
 from flask_wtf import FlaskForm
+from sqlalchemy import Boolean, Integer, JSON
 from sqlalchemy.exc import SQLAlchemyError
+from werkzeug.datastructures import MultiDict
 from wtforms import HiddenField
 from wtforms.validators import InputRequired, Length, Regexp
 
 from apps import db
 from apps.catalogs import blueprint
-from apps.databases.models import (
-    CatalogRevision, MacmChecks, MethodologyCatalogue,
-    Protocols, ThreatCatalogue, ToolCatalogue,
-)
+from apps.databases.models import (AssetTypes, Attack, Capec, CapecThreatRel, CapecToolRel,
+    CatalogRevision, MacmChecks, MethodologyCatalogue, PentestPhases, Protocols,
+    ThreatCatalogue, ToolCatalogue, ToolPhaseRel)
 
 
 @dataclass(frozen=True)
@@ -26,33 +27,32 @@ class Catalog:
     pk: str
     title: str
     endpoint: str
-    fields: tuple
-    delete_policy: str = 'locked'
+    history: str
+    groups: tuple
+    delete_policy: str = 'allow'
 
     @property
-    def editable_id(self):
-        return self.delete_policy != 'locked'
-
-    @property
-    def audit_key(self):
-        return f'{self.model.__tablename__}Editorial'
+    def fields(self):
+        return tuple(c.name for c in self.model.__table__.columns if c.name != self.pk)
 
 
 CATALOGS = {
-    'protocols': Catalog(Protocols, 'ProtocolID', 'Name', 'protocols',
-                         ('Name', 'ExtendedName', 'Description', 'ISOLayer'), 'allow'),
-    'methodologies': Catalog(MethodologyCatalogue, 'MID', 'Name', 'methodologies',
-                             ('Name', 'Description', 'Link'), 'allow'),
-    'macm-checks': Catalog(MacmChecks, 'ID', 'Name', 'macm_checks',
-                           ('Name', 'Description'), 'inactive'),
-    'threat-catalog': Catalog(ThreatCatalogue, 'TID', 'Threat', 'threat_catalog',
-                              ('Description', 'Commento')),
-    'tools': Catalog(ToolCatalogue, 'ToolID', 'Name', 'tools', ('Name', 'Description')),
+    'asset-types': Catalog(AssetTypes, 'AssetTypeID', 'Name', 'asset_types', 'AssetTypesCatalog',
+        ((AssetTypes, ('AssetTypeID',), 'Name'),)),
+    'protocols': Catalog(Protocols, 'ProtocolID', 'Name', 'protocols', 'ProtocolsCatalog',
+        ((Protocols, ('ProtocolID',), 'Name'),)),
+    'methodologies': Catalog(MethodologyCatalogue, 'MID', 'Name', 'methodologies', 'MethodologyCatalog',
+        ((MethodologyCatalogue, ('MID',), 'Name'),)),
+    'macm-checks': Catalog(MacmChecks, 'ID', 'Name', 'macm_checks', 'MACMChecksCatalog',
+        ((MacmChecks, ('ID',), 'Name'),), 'inactive'),
+    'threat-catalog': Catalog(ThreatCatalogue, 'TID', 'Threat', 'threat_catalog', 'ThreatCatalog',
+        ((ThreatCatalogue, ('TID',), 'Threat'), (CapecThreatRel, ('Capec_ID', 'TID'), None)), 'locked'),
+    'tools': Catalog(ToolCatalogue, 'ToolID', 'Name', 'tools', 'ToolCatalog',
+        ((ToolCatalogue, ('ToolID',), 'Name'), (PentestPhases, ('PhaseID',), 'PhaseName'),
+         (CapecToolRel, ('ToolID', 'Capec_ID'), None), (ToolPhaseRel, ('ToolID', 'PhaseID'), None)), 'locked'),
 }
 ENDPOINTS = {f'catalogs_blueprint.{spec.endpoint}': key for key, spec in CATALOGS.items()}
 FIELD_LABELS = {'ExtendedName': 'Extended name', 'ISOLayer': 'ISO layer', 'Commento': 'Comment'}
-LONG_FIELDS = {'Description', 'Commento'}
-REQUIRED_FIELDS = {'protocols': {'Name'}}
 
 
 class CatalogEntryForm(FlaskForm):
@@ -65,7 +65,10 @@ def is_editor():
 
 
 def editorial_values(spec, row):
-    return {field: getattr(row, field) for field in spec.fields}
+    values = {field: getattr(row, field) for field in spec.fields}
+    if spec.model is ThreatCatalogue:
+        values['CapecIDs'] = sorted(item.Capec_ID for item in CapecThreatRel.query.filter_by(TID=row.TID))
+    return values
 
 
 def revision_token(spec, row):
@@ -83,11 +86,21 @@ def delete_reason(spec, row):
 
 def row_action_data(spec, row):
     identifier = getattr(row, spec.pk)
-    return {
-        'id': identifier, 'name': getattr(row, spec.title) or str(identifier),
-        'values': editorial_values(spec, row), 'revision': revision_token(spec, row),
-        'delete_reason': delete_reason(spec, row),
-    }
+    return {'id': identifier, 'name': getattr(row, spec.title) or str(identifier),
+            'values': editorial_values(spec, row), 'revision': revision_token(spec, row),
+            'delete_reason': delete_reason(spec, row)}
+
+
+def field_info(spec):
+    fields = []
+    for col in spec.model.__table__.columns:
+        if col.name == spec.pk:
+            continue
+        kind = 'json' if isinstance(col.type, JSON) else 'boolean' if isinstance(col.type, Boolean) else 'integer' if isinstance(col.type, Integer) else 'text'
+        fields.append((col.name, FIELD_LABELS.get(col.name, col.name), kind, not col.nullable))
+    if spec.model is ThreatCatalogue:
+        fields.append(('CapecIDs', 'CAPEC IDs', 'json', False))
+    return fields
 
 
 @blueprint.context_processor
@@ -96,63 +109,92 @@ def catalog_entry_action_context():
     if not key or not is_editor():
         return {'catalog_action_key': None}
     spec = CATALOGS[key]
-    return {
-        'catalog_can_edit_id': spec.editable_id,
-        'catalog_action_key': key, 'catalog_entry_form': CatalogEntryForm(formdata=None),
-        'catalog_entry_actions_for': lambda row: row_action_data(spec, row),
-        'catalog_action_fields': [
-            (field, FIELD_LABELS.get(field, field), field in LONG_FIELDS,
-             field in REQUIRED_FIELDS.get(key, ())) for field in spec.fields
-        ],
-        'catalog_editor_history': CatalogRevision.query.filter_by(Catalog=spec.audit_key)
-        .order_by(CatalogRevision.Version.desc()).limit(20).all(),
-    }
+    return {'catalog_action_key': key, 'catalog_entry_form': CatalogEntryForm(formdata=None),
+            'catalog_entry_actions_for': lambda row: row_action_data(spec, row),
+            'catalog_action_fields': field_info(spec), 'catalog_id_is_text': spec.pk == 'TID',
+            'catalog_editor_history': CatalogRevision.query.filter_by(Catalog=f'{spec.model.__tablename__}Editorial')
+                .order_by(CatalogRevision.Version.desc()).limit(20).all()}
 
 
 def validated_edit(key, spec, form_data):
-    # Reject unexpected fields, rather than silently accepting operational inputs.
-    allowed = set(spec.fields) | {'entry_id', 'revision', 'csrf_token'}
-    if spec.editable_id:
-        allowed.add('new_entry_id')
+    allowed = set(spec.fields) | {'entry_id', 'revision', 'csrf_token', 'new_entry_id'}
+    if spec.model is ThreatCatalogue:
+        allowed.add('CapecIDs')
     if set(form_data) - allowed:
-        raise ValueError('The request contains fields that cannot be edited.')
+        raise ValueError('The request contains unexpected fields.')
     updated = {}
-    for field in spec.fields:
+    for field, label, kind, required in field_info(spec):
         submitted = form_data.getlist(field)
         if len(submitted) != 1:
             raise ValueError('Incomplete edit. Reopen the dialog and try again.')
-        value = submitted[0].strip()
-        limit = 4000 if field in LONG_FIELDS else (1024 if field == 'Link' else 255)
-        if len(value) > limit or (not value and field in REQUIRED_FIELDS.get(key, ())):
-            raise ValueError(f'Invalid value for {FIELD_LABELS.get(field, field)}.')
-        if field == 'Link' and value:
-            if any(ch.isspace() or ord(ch) < 32 or ch == '\\' for ch in value):
+        raw = submitted[0].strip()
+        if not raw:
+            if required:
+                raise ValueError(f'{label} is required.')
+            updated[field] = None
+        elif kind == 'json':
+            try:
+                updated[field] = json.loads(raw)
+            except ValueError as exc:
+                raise ValueError(f'{label} must contain valid JSON.') from exc
+        elif kind == 'boolean':
+            if raw not in ('true', 'false'):
+                raise ValueError(f'{label} must be true or false.')
+            updated[field] = raw == 'true'
+        elif kind == 'integer':
+            if not re.fullmatch(r'-?[0-9]+', raw) or not -(2 ** 31) <= int(raw) < 2 ** 31:
+                raise ValueError(f'{label} must be a valid integer.')
+            updated[field] = int(raw)
+        else:
+            updated[field] = raw
+        if field == 'Link' and raw:
+            parsed = urlsplit(raw)
+            if (any(ch.isspace() or ord(ch) < 32 or ch == '\\' for ch in raw)
+                    or parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username is not None):
                 raise ValueError('Enter an absolute HTTP or HTTPS link.')
-            parsed = urlsplit(value)
-            if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username is not None:
-                raise ValueError('Enter an absolute HTTP or HTTPS link.')
-        updated[field] = value or ('' if field in REQUIRED_FIELDS.get(key, ()) else None)
     return updated
 
 
-def record_editor_change(spec, row, before, after, operation):
-    # Keep editorial audits separate from Reload snapshots; store only edited
-    # metadata, never execution details or linked records.
-    last = CatalogRevision.query.filter_by(Catalog=spec.audit_key).order_by(
-        CatalogRevision.Version.desc()
-    ).with_for_update().first()
-    entry = {'id': getattr(row, spec.pk), 'name': getattr(row, spec.title)}
-    changes = {'added': [], 'updated': [], 'removed': []}
-    if operation == 'edit':
-        entry['fields'] = [field for field in (spec.pk, *spec.fields) if before[field] != after[field]]
-        changes['updated'].append(entry)
-    else:
-        changes['removed'].append(entry)
-    db.session.add(CatalogRevision(
-        Catalog=spec.audit_key, Version=1 if last is None else last.Version + 1,
-        Actor=str(current_user.id), Source=f'editor_{operation}',
-        Snapshot={'before': before, 'after': after}, Changes=changes,
-    ))
+def snapshot(spec):
+    from apps.my_modules.utils import Utils
+    result = {}
+    for model, keys, _ in spec.groups:
+        columns = [c for c in model.__table__.columns if c.name in keys or not c.primary_key]
+        rows = db.session.query(*(getattr(model, c.name) for c in columns)).order_by(
+            *(getattr(model, key) for key in keys)).with_for_update().all()
+        result[model.__tablename__] = [Utils._catalog_history_json_value(dict(zip((c.name for c in columns), row))) for row in rows]
+    return result
+
+
+def record_change(spec, before, after, source):
+    from apps.my_modules.utils import Utils
+    groups = [(model, None, keys, label) for model, keys, label in spec.groups]
+    last = CatalogRevision.query.filter_by(Catalog=spec.history).order_by(CatalogRevision.Version.desc()).with_for_update().first()
+    version = last.Version if last else 0
+    def record(state, previous, event, actor):
+        nonlocal version
+        version += 1
+        db.session.add(CatalogRevision(Catalog=spec.history, Version=version, Snapshot=state,
+            Actor=actor, Source=event, Changes=Utils._catalog_history_changes(previous, state, groups)))
+    if last is None:
+        record(before, {}, 'baseline', None)
+    elif last.Snapshot != before:
+        record(before, last.Snapshot or {}, 'outside_reload', None)
+    record(after, before, source, current_user.username)
+
+
+def checked_ids(value, model, key, label):
+    if value is None:
+        return []
+    if not isinstance(value, list) or any(isinstance(v, bool) or not str(v).isdigit() for v in value):
+        raise ValueError(f'{label} must be a JSON array of numeric IDs.')
+    ids = [int(v) for v in value]
+    if len(set(ids)) != len(ids):
+        raise ValueError(f'{label} contains duplicate IDs.')
+    found = {v for (v,) in db.session.query(key).filter(key.in_(ids)).all()}
+    if set(ids) != found:
+        raise ValueError(f'{label} contains unknown IDs.')
+    return ids
 
 
 @blueprint.post('/entries/<catalog>/<operation>')
@@ -173,43 +215,90 @@ def change_catalog_entry(catalog, operation):
         flash('The request expired or is invalid. Reopen the dialog and try again.', 'warning')
         return redirect(destination)
     try:
-        # Match the Reload lock order and serialize editor revisions per catalog.
-        pk = getattr(spec.model, spec.pk)
-        locked_ids = db.session.query(pk).order_by(pk).with_for_update().all()
+        before = snapshot(spec)
         identifier = form.entry_id.data if spec.pk == 'TID' else int(form.entry_id.data)
-        if not any(row_id == identifier for (row_id,) in locked_ids):
-            db.session.rollback()
+        row = db.session.get(spec.model, identifier)
+        if row is None:
             abort(404)
-        row = spec.model.query.filter(pk == identifier).with_for_update().one()
         if form.revision.data != revision_token(spec, row):
             raise ValueError('This entry changed since you opened the page. Review it and try again.')
-        before = {spec.pk: identifier, **editorial_values(spec, row)}
         if operation == 'delete':
             reason = delete_reason(spec, row)
             if reason:
                 raise ValueError(reason)
-            record_editor_change(spec, row, before, None, operation)
+            if spec.model is AssetTypes:
+                from apps.catalogs.asset_type_actions import _reference_blocker
+                reason = _reference_blocker(row)
+                if reason:
+                    raise ValueError(reason)
             db.session.delete(row)
         else:
-            after = validated_edit(catalog, spec, request.form)
-            new_id = identifier
-            if spec.editable_id:
-                submitted = request.form.getlist('new_entry_id')
-                if len(submitted) != 1 or not re.fullmatch(r'[0-9]{1,10}', submitted[0]):
-                    raise ValueError('Enter a valid numeric ID.')
-                new_id = int(submitted[0])
-                if not 1 <= new_id <= 2147483647:
-                    raise ValueError('Enter a positive ID up to 2147483647.')
-                if new_id != identifier and any(row_id == new_id for (row_id,) in locked_ids):
-                    raise ValueError('An entry with this ID already exists.')
-            after[spec.pk] = new_id
-            if after == before:
-                db.session.rollback()
-                flash('Nothing changed.', 'info')
-                return redirect(destination)
-            for field, value in after.items():
+            updated = validated_edit(catalog, spec, request.form)
+            ids = request.form.getlist('new_entry_id')
+            if len(ids) != 1 or not ids[0].strip():
+                raise ValueError('Enter a valid ID.')
+            new_id = ids[0].strip()
+            if spec.pk == 'TID':
+                if len(new_id) > 100:
+                    raise ValueError('ID is too long.')
+            else:
+                if not re.fullmatch(r'[0-9]{1,10}', new_id) or not 1 <= int(new_id) <= 2147483647:
+                    raise ValueError('Enter a positive numeric ID.')
+                new_id = int(new_id)
+            if new_id != identifier and db.session.get(spec.model, new_id) is not None:
+                raise ValueError('An entry with this ID already exists.')
+            if spec.model is AssetTypes:
+                from apps.catalogs.asset_type_actions import AssetTypeEditForm, _reference_blocker
+                values = MultiDict({**{k: '' if v is None else str(v) for k, v in updated.items()},
+                                    'AssetTypeID': str(new_id), 'revision_key': form.revision.data})
+                asset_form = AssetTypeEditForm(formdata=values, meta={'csrf': False})
+                if not asset_form.validate():
+                    raise ValueError('; '.join(f'{name}: {error}' for name, errors in asset_form.errors.items() for error in errors))
+                if any(other.AssetTypeID != identifier and other.Name.strip().casefold() == updated['Name'].casefold()
+                       for other in AssetTypes.query.all()):
+                    raise ValueError('An asset type with this name already exists.')
+                if new_id != identifier or any(updated[k] != getattr(row, k) for k in ('Name', 'PrimaryLabel', 'SecondaryLabel')):
+                    reason = _reference_blocker(row)
+                    if reason:
+                        raise ValueError(reason)
+            if new_id != identifier and spec.model is ThreatCatalogue and CapecThreatRel.query.filter_by(TID=identifier).first():
+                raise ValueError('This ID cannot be changed while CAPEC links reference it.')
+            if new_id != identifier and spec.model is ToolCatalogue and (
+                Attack.query.filter_by(ToolID=identifier).first() or CapecToolRel.query.filter_by(ToolID=identifier).first()
+                or ToolPhaseRel.query.filter_by(ToolID=identifier).first()):
+                raise ValueError('This ID cannot be changed while attacks or catalog links reference it.')
+            if new_id != identifier:
+                setattr(row, spec.pk, new_id)
+                db.session.flush()
+            if spec.model is ToolCatalogue:
+                capecs = checked_ids(updated['CapecID'], Capec, Capec.Capec_ID, 'CapecID')
+                phases = checked_ids(updated['PhaseID'], PentestPhases, PentestPhases.PhaseID, 'PhaseID')
+                for field in ('AllowedReportExtensions',):
+                    if updated[field] is not None and (not isinstance(updated[field], list) or any(not isinstance(v, str) for v in updated[field])):
+                        raise ValueError(f'{field} must be a JSON array of strings.')
+                if updated['CapecID'] != row.CapecID:
+                    CapecToolRel.query.filter_by(ToolID=identifier).delete(synchronize_session=False)
+                    for value in capecs:
+                        db.session.add(CapecToolRel(Capec_ID=value, ToolID=new_id))
+                if updated['PhaseID'] != row.PhaseID:
+                    ToolPhaseRel.query.filter_by(ToolID=identifier).delete(synchronize_session=False)
+                    for value in phases:
+                        db.session.add(ToolPhaseRel(ToolID=new_id, PhaseID=value))
+            if spec.model is ThreatCatalogue:
+                capecs = checked_ids(updated.pop('CapecIDs'), Capec, Capec.Capec_ID, 'CAPEC IDs')
+                CapecThreatRel.query.filter_by(TID=identifier).delete(synchronize_session=False)
+                for value in capecs:
+                    db.session.add(CapecThreatRel(Capec_ID=value, TID=new_id))
+            for field, value in updated.items():
                 setattr(row, field, value)
-            record_editor_change(spec, row, before, after, operation)
+            setattr(row, spec.pk, new_id)
+        db.session.flush()
+        after = snapshot(spec)
+        if after == before:
+            db.session.rollback()
+            flash('Nothing changed.', 'info')
+            return redirect(destination)
+        record_change(spec, before, after, 'editor_delete' if operation == 'delete' else 'editor_edit')
         db.session.commit()
     except ValueError as exc:
         db.session.rollback()
