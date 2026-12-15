@@ -9,6 +9,10 @@
             <div class="modal-body">
                 {% if form.csrf_token is defined %}
                 {{ form.csrf_token(id=dialog_id ~ 'Csrf') }}
+                {% for error in form.csrf_token.errors %}<div class="text-danger" role="alert">{{ error }}</div>{% endfor %}
+                {% endif %}
+                {% if proposal_reopen == dialog_id and proposal_error %}
+                <div class="alert alert-warning" role="alert">{{ proposal_error }}</div>
                 {% endif %}
                 <div class="mb-3">
                     <label class="form-label" for="{{ dialog_id }}EntryID">Entry ID</label>
@@ -21,7 +25,17 @@
                 <div class="mb-3">
                     {% set input_id = dialog_id ~ field.short_name %}
                     <label class="form-label" for="{{ input_id }}">{{ field.label.text }}</label>
+                    {% if field.type in ('SelectField', 'SelectMultipleField') %}
+                    {{ field(class_='form-select', id=input_id) }}
+                    {% else %}
                     {{ field(class_='form-control', id=input_id) }}
+                    {% endif %}
+                    {% if field.type == 'SelectMultipleField' %}
+                    <div class="form-text">Use Ctrl or Command to select multiple entries.</div>
+                    {% elif field.short_name in ['AllowedReportExtensions', 'PreC', 'PreI', 'PreA', 'PreCondition', 'PostC', 'PostI', 'PostA', 'PostCondition'] %}
+                    <div class="form-text">Enter a JSON value, for example [1, 2] for IDs.</div>
+                    {% endif %}
+                    {% for error in field.errors %}<div class="text-danger" role="alert">{{ error }}</div>{% endfor %}
                 </div>
                 {% endfor %}
             </div>
@@ -35,6 +49,7 @@
 {% endmacro %}
 
 {% if proposal_catalog is defined %}
+{% if proposal_error %}<div class="alert alert-warning" role="alert">{{ proposal_error }}</div>{% endif %}
 {% for category, message in get_flashed_messages(with_categories=true, category_filter=['catalog-suggestion-warning', 'catalog-suggestion-success']) %}
 <div class="alert {{ 'alert-warning' if category.endswith('warning') else 'alert-success' }}" role="alert">{{ message }}</div>
 {% endfor %}
@@ -49,7 +64,7 @@
     {% for proposal in proposal_pending %}
     {% set dialog_id = 'catalogApproval' ~ proposal.id %}
     <article class="border-top mt-3 pt-3">
-        <h3 class="h6"><span class="badge text-bg-secondary">{{ proposal.payload[proposal_spec.pk] }}</span> {{ proposal.payload.Name }}</h3>
+        <h3 class="h6"><span class="badge text-bg-secondary">{{ proposal.payload[proposal_spec.pk] }}</span> {{ proposal.payload[proposal_spec.title] }}</h3>
         {% if proposal.payload.Description %}<p>{{ proposal.payload.Description }}</p>{% endif %}
         <p class="small text-muted">Proposed by {{ proposal_authors.get(proposal.proposed_by) or 'Unknown user' }} ({{ proposal.proposed_by }})</p>
         <div class="d-flex gap-2">
@@ -70,4 +85,12 @@
     {% endfor %}
 </details>
 {% endif %}
+{% endif %}
+{% if proposal_reopen %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const modal = document.getElementById({{ proposal_reopen|tojson }});
+    if (modal) bootstrap.Modal.getOrCreateInstance(modal).show();
+});
+</script>
 {% endif %}
