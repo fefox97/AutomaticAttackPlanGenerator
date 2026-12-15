@@ -135,6 +135,11 @@ div.dataTables_scrollBody {
     overflow-y: auto;
 }
 
+// SearchPanes itself is the inner Bootstrap menu; Buttons positions the outer collection.
+.dt-button-collection > .dtsp-panesContainer.dropdown-menu {
+    top: auto;
+}
+
 .h8 {
     font-size: .7rem;
 }
