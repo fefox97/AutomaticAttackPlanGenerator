@@ -14,7 +14,7 @@ from wtforms.validators import InputRequired, Length, Regexp
 from apps import db
 from apps.catalogs import blueprint
 from apps.databases.models import (
-    Capec, CatalogRevision, MacmChecks, MethodologyCatalogue,
+    CatalogRevision, MacmChecks, MethodologyCatalogue,
     Protocols, ThreatCatalogue, ToolCatalogue,
 )
 
@@ -40,7 +40,6 @@ CATALOGS = {
                              ('Name', 'Description', 'Link'), 'allow'),
     'macm-checks': Catalog(MacmChecks, 'ID', 'Name', 'macm_checks',
                            ('Name', 'Description'), 'inactive'),
-    'capec': Catalog(Capec, 'Capec_ID', 'Name', 'capec', ('Name', 'Description')),
     'threat-catalog': Catalog(ThreatCatalogue, 'TID', 'Threat', 'threat_catalog',
                               ('Description', 'Commento')),
     'tools': Catalog(ToolCatalogue, 'ToolID', 'Name', 'tools', ('Name', 'Description')),
