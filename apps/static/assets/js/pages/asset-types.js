@@ -45,14 +45,21 @@ $(window).on('load', function() {
             left: 1
         },
         buttons: [
-            'colvis',
+            {
+                extend: 'colvis',
+                columns: ':not(.asset-type-actions)',
+            },
             'searchPanes',
         ],
         initComplete: function () {
             // Add search bar for each column
             this.api().columns().every(function () {
                 let column = this;
-                if (column.header().classList.contains('asset-type-actions')) return;
+                if (column.header().classList.contains('asset-type-actions')) {
+                    // Restore Actions if an earlier table state hid it.
+                    if (!column.visible()) column.visible(true);
+                    return;
+                }
                 let title = column.footer().textContent;
 
                 // Create input element
