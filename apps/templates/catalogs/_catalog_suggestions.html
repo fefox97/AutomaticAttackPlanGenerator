@@ -39,9 +39,6 @@
 <div class="alert {{ 'alert-warning' if category.endswith('warning') else 'alert-success' }}" role="alert">{{ message }}</div>
 {% endfor %}
 {% if proposal_form and proposal_next_id is not none %}
-<button type="button" class="btn btn-secondary mb-3" data-bs-toggle="modal" data-bs-target="#catalogSuggestionDialog">
-    Suggest a {{ proposal_spec.singular }}
-</button>
 {{ proposal_dialog(proposal_form, 'catalogSuggestionDialog', 'Suggest a ' ~ proposal_spec.singular,
     url_for('.submit_catalog_suggestion', catalog=proposal_catalog), proposal_next_id, 'Submit suggestion') }}
 {% endif %}
