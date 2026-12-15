@@ -9,6 +9,11 @@
 
 
     {% include "catalogs/_catalog_history.html" %}
+    {% if catalog_action_key and catalog_editor_history %}
+    {% with catalog_history=catalog_editor_history, editorial_history=true %}
+        {% include "catalogs/_catalog_history.html" %}
+    {% endwith %}
+    {% endif %}
     <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pb-4">
         <div class="d-block mb-4 mb-md-0">
             <nav aria-label="breadcrumb" class="d-none d-md-inline-block">
@@ -49,6 +54,7 @@
                                 <th>Asset Type</th>
                                 <th>Description</th>
                                 <th>Link</th>
+                                {% if catalog_action_key %}<th class="catalog-entry-actions noVis all">Actions</th>{% endif %}
                             </tr>
                         </thead>
                         <tbody>
@@ -59,6 +65,7 @@
                                     <td>{{ row.AssetType }}</td>
                                     <td>{{ row.Description }}</td>
                                     <td><a href="{{ row.Link }}" target="_blank">{{ row.Link }}</a></td>
+                                    {% if catalog_action_key %}{% include "catalogs/_catalog_entry_cell.html" %}{% endif %}
                                 </tr>
                             {% endfor %}
                         </tbody>
@@ -69,6 +76,7 @@
                                 <th>Asset Type</th>
                                 <th>Description</th>
                                 <th>Link</th>
+                                {% if catalog_action_key %}<th></th>{% endif %}
                             </tr>
                         </tfoot>
                     </table> 
@@ -84,9 +92,15 @@
         </div>
     </div>
 
+    {% if catalog_action_key and table %}
+    {% include "catalogs/_catalog_entry_dialogs.html" %}
+    {% endif %}
 {% endblock content %}
 
 <!-- Specific Page JS goes HERE  -->
 {% block javascripts %}
     <script type="text/javascript" src="{{ config.ASSETS_ROOT }}/js/pages/methodologies.js"></script>
+    {% if catalog_action_key %}
+    <script defer src="{{ config.ASSETS_ROOT }}/js/pages/catalog-entry-actions.js"></script>
+    {% endif %}
 {% endblock javascripts %}

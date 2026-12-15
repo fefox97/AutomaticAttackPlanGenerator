@@ -21,6 +21,12 @@ $(window).on('load', function() {
         },
         columnDefs: [
             {
+                targets: '.catalog-entry-actions',
+                orderable: false,
+                searchable: false,
+                searchPanes: { show: false },
+            },
+            {
                 targets: 0,
                 className: 'noVis',
                 width: '120px',
@@ -39,13 +45,17 @@ $(window).on('load', function() {
             },
         ],
         buttons: [
-            'colvis',
+            { extend: 'colvis', columns: ':not(.catalog-entry-actions)' },
             'searchPanes',
         ],
         initComplete: function () {
             // Add search bar for each column
             this.api().columns().every(function () {
                 let column = this;
+                if (column.header().classList.contains('catalog-entry-actions')) {
+                    if (!column.visible()) column.visible(true);
+                    return;
+                }
                 let title = column.footer().textContent;
 
                 // Create input element

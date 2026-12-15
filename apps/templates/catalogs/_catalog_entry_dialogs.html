@@ -1,0 +1,46 @@
+{% for operation in ['edit', 'delete'] %}
+{% set target = 'catalogEntryEdit' if operation == 'edit' else 'catalogEntryDelete' %}
+<div class="modal fade" id="{{ target }}" tabindex="-1" aria-hidden="true" aria-labelledby="{{ target }}Title">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <form class="modal-content" method="post"
+              action="{{ url_for('catalogs_blueprint.change_catalog_entry', catalog=catalog_action_key, operation=operation) }}">
+            <div class="modal-header">
+                <h3 class="modal-title h5" id="{{ target }}Title">{{ 'Edit' if operation == 'edit' else 'Delete' }} catalog entry</h3>
+                <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                {% if catalog_entry_form.csrf_token is defined %}
+                {{ catalog_entry_form.csrf_token(id=target ~ 'Csrf') }}
+                {% endif %}
+                {{ catalog_entry_form.entry_id(id=target ~ 'ID') }}
+                {{ catalog_entry_form.revision(id=target ~ 'Revision') }}
+                {% if operation == 'edit' %}
+                <p class="small text-muted">Entry ID: <span data-entry-id></span></p>
+                {% for field, label, multiline, required in catalog_action_fields %}
+                <div class="mb-3">
+                    <label class="form-label" for="{{ target }}{{ field }}">{{ label }}</label>
+                    {% if multiline %}
+                    <textarea class="form-control" rows="3" maxlength="4000" id="{{ target }}{{ field }}" name="{{ field }}"></textarea>
+                    {% else %}
+                    <input class="form-control" id="{{ target }}{{ field }}" name="{{ field }}"
+                           maxlength="{{ 1024 if field == 'Link' else 255 }}" {% if required %}required{% endif %}>
+                    {% endif %}
+                </div>
+                {% endfor %}
+                {% else %}
+                <p>Delete <strong data-entry-name></strong> (ID <span data-entry-id></span>)?</p>
+                <p class="mb-0">This removes the entry from the current catalog.</p>
+                {% endif %}
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                {% if operation == 'edit' %}
+                <button type="submit" class="btn btn-primary" disabled>Save changes</button>
+                {% else %}
+                <button type="submit" name="confirmed" value="yes" class="btn btn-danger" disabled>Delete entry</button>
+                {% endif %}
+            </div>
+        </form>
+    </div>
+</div>
+{% endfor %}

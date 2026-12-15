@@ -1,0 +1,14 @@
+{% set entry = catalog_entry_actions_for(row) %}
+<td class="text-nowrap text-center align-middle">
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal"
+            data-bs-target="#catalogEntryEdit" data-entry='{{ entry | tojson }}'>Edit</button>
+    {% if entry.delete_reason %}
+    <span title="{{ entry.delete_reason }}">
+        <button type="button" class="btn btn-sm btn-outline-danger" disabled
+                aria-label="Delete unavailable: {{ entry.delete_reason }}">Delete</button>
+    </span>
+    {% else %}
+    <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal"
+            data-bs-target="#catalogEntryDelete" data-entry='{{ entry | tojson }}'>Delete</button>
+    {% endif %}
+</td>
