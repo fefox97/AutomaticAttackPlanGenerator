@@ -100,6 +100,25 @@ class CatalogRevision(db.Model):
     Changes = db.Column(db.JSON, nullable=False)
 
 
+class AssetTypeSuggestion(db.Model):
+    __tablename__ = 'AssetTypeSuggestions'
+
+    id = db.Column(db.Integer, primary_key=True)
+    payload = db.Column(db.JSON, nullable=False)
+    status = db.Column(db.String(12), nullable=False, default='pending', index=True)
+    proposed_by = db.Column(db.Integer, nullable=False, index=True)
+    proposed_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    reviewed_by = db.Column(db.Integer)
+    reviewed_at = db.Column(db.DateTime)
+
+
+class CatalogSuggestionReservation(db.Model):
+    __tablename__ = 'CatalogSuggestionReservations'
+
+    catalog = db.Column(db.String(48), primary_key=True)
+    entry_id = db.Column(db.Integer, primary_key=True)
+
+
 class AssetTypes(db.Model):
     
     __tablename__ = 'AssetTypes'
