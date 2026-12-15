@@ -11,10 +11,6 @@
             <div class="modal-body">
                 {{ form.hidden_tag() }}
                 <div class="row g-3">
-                    <div class="col-md-6">
-                        <label class="form-label" for="editAssetID{{ row.AssetTypeID }}">Asset Type ID</label>
-                        <input id="editAssetID{{ row.AssetTypeID }}" class="form-control" value="{{ row.AssetTypeID }}" readonly>
-                    </div>
                     {% for field in form if field.type not in ('CSRFTokenField', 'HiddenField') %}
                     <div class="col-md-6">
                         {{ field.label(class_='form-label') }}

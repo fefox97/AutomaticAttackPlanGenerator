@@ -20,7 +20,9 @@ for (const modal of document.querySelectorAll('#catalogEntryEdit, #catalogEntryD
         }
         form.elements.namedItem('entry_id').value = entry.id;
         form.elements.namedItem('revision').value = entry.revision;
-        modal.querySelector('[data-entry-id]').textContent = entry.id;
+        const displayId = modal.querySelector('[data-entry-id]');
+        if (displayId.matches('input')) displayId.value = entry.id;
+        else displayId.textContent = entry.id;
         const name = modal.querySelector('[data-entry-name]');
         if (name) name.textContent = entry.name;
         if (!name) {

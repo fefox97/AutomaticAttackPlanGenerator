@@ -1,6 +1,7 @@
 """Editorial actions on existing entries in the public catalog pages."""
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -27,6 +28,10 @@ class Catalog:
     endpoint: str
     fields: tuple
     delete_policy: str = 'locked'
+
+    @property
+    def editable_id(self):
+        return self.delete_policy != 'locked'
 
     @property
     def audit_key(self):
@@ -92,6 +97,7 @@ def catalog_entry_action_context():
         return {'catalog_action_key': None}
     spec = CATALOGS[key]
     return {
+        'catalog_can_edit_id': spec.editable_id,
         'catalog_action_key': key, 'catalog_entry_form': CatalogEntryForm(formdata=None),
         'catalog_entry_actions_for': lambda row: row_action_data(spec, row),
         'catalog_action_fields': [
@@ -105,7 +111,10 @@ def catalog_entry_action_context():
 
 def validated_edit(key, spec, form_data):
     # Reject unexpected fields, rather than silently accepting operational inputs.
-    if set(form_data) - (set(spec.fields) | {'entry_id', 'revision', 'csrf_token'}):
+    allowed = set(spec.fields) | {'entry_id', 'revision', 'csrf_token'}
+    if spec.editable_id:
+        allowed.add('new_entry_id')
+    if set(form_data) - allowed:
         raise ValueError('The request contains fields that cannot be edited.')
     updated = {}
     for field in spec.fields:
@@ -135,7 +144,7 @@ def record_editor_change(spec, row, before, after, operation):
     entry = {'id': getattr(row, spec.pk), 'name': getattr(row, spec.title)}
     changes = {'added': [], 'updated': [], 'removed': []}
     if operation == 'edit':
-        entry['fields'] = [field for field in spec.fields if before[field] != after[field]]
+        entry['fields'] = [field for field in (spec.pk, *spec.fields) if before[field] != after[field]]
         changes['updated'].append(entry)
     else:
         changes['removed'].append(entry)
@@ -174,7 +183,7 @@ def change_catalog_entry(catalog, operation):
         row = spec.model.query.filter(pk == identifier).with_for_update().one()
         if form.revision.data != revision_token(spec, row):
             raise ValueError('This entry changed since you opened the page. Review it and try again.')
-        before = editorial_values(spec, row)
+        before = {spec.pk: identifier, **editorial_values(spec, row)}
         if operation == 'delete':
             reason = delete_reason(spec, row)
             if reason:
@@ -183,6 +192,17 @@ def change_catalog_entry(catalog, operation):
             db.session.delete(row)
         else:
             after = validated_edit(catalog, spec, request.form)
+            new_id = identifier
+            if spec.editable_id:
+                submitted = request.form.getlist('new_entry_id')
+                if len(submitted) != 1 or not re.fullmatch(r'[0-9]{1,10}', submitted[0]):
+                    raise ValueError('Enter a valid numeric ID.')
+                new_id = int(submitted[0])
+                if not 1 <= new_id <= 2147483647:
+                    raise ValueError('Enter a positive ID up to 2147483647.')
+                if new_id != identifier and any(row_id == new_id for (row_id,) in locked_ids):
+                    raise ValueError('An entry with this ID already exists.')
+            after[spec.pk] = new_id
             if after == before:
                 db.session.rollback()
                 flash('Nothing changed.', 'info')

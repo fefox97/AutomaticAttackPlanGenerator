@@ -5,10 +5,10 @@ import json
 from flask import abort, flash, redirect, request, url_for
 from flask_security import auth_required, current_user
 from flask_wtf import FlaskForm
-from sqlalchemy import func
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
-from wtforms import HiddenField, StringField, TextAreaField
-from wtforms.validators import InputRequired, Length, Optional, Regexp, ValidationError
+from wtforms import IntegerField, HiddenField, StringField, TextAreaField
+from wtforms.validators import InputRequired, Length, NumberRange, Optional, Regexp, ValidationError
 
 from apps import db
 from apps.catalogs import blueprint
@@ -28,6 +28,7 @@ class AssetTypeVersionForm(FlaskForm):
 
 
 class AssetTypeEditForm(AssetTypeVersionForm):
+    AssetTypeID = IntegerField('Asset Type ID', validators=[InputRequired(), NumberRange(min=1, max=2147483647)])
     Name = StringField('Name', filters=[_trim], validators=[InputRequired(), Length(min=1, max=160)])
     Description = TextAreaField('Description', filters=[_trim], validators=[Optional(), Length(max=4000)])
     PrimaryLabel = StringField('Primary label', filters=[_trim], validators=[
@@ -175,7 +176,7 @@ def change_asset_type(asset_id, operation):
             db.session.delete(row)
             source = 'editor_delete'
         else:
-            update = {'AssetTypeID': asset_id, **{field: getattr(form, field).data or None for field in FIELDS}}
+            update = {'AssetTypeID': form.AssetTypeID.data, **{field: getattr(form, field).data or None for field in FIELDS}}
             if update == existing:
                 db.session.rollback()
                 flash('Nothing changed.', 'info')
@@ -183,13 +184,24 @@ def change_asset_type(asset_id, operation):
             if any(other.AssetTypeID != asset_id and other.Name.strip().casefold() == update['Name'].casefold()
                    for other in rows):
                 raise ValueError('An asset type with this name already exists.')
-            if any(update[field] != existing[field] for field in ('Name', 'PrimaryLabel', 'SecondaryLabel')):
+            if update['AssetTypeID'] != asset_id:
+                if any(other.AssetTypeID == update['AssetTypeID'] for other in rows):
+                    raise ValueError('An asset type with this ID already exists.')
+                suggestions = AssetTypes.metadata.tables.get('AssetTypeSuggestions')
+                if suggestions is not None:
+                    pending = db.session.execute(select(suggestions.c.payload).where(
+                        suggestions.c.status == 'pending'
+                    ).with_for_update()).scalars()
+                    if any(item.get('AssetTypeID') == update['AssetTypeID'] for item in pending):
+                        raise ValueError('This ID is reserved by a pending suggestion.')
+            if any(update[field] != existing[field] for field in ('AssetTypeID', 'Name', 'PrimaryLabel', 'SecondaryLabel')):
                 reason = _reference_blocker(row)
                 if reason:
-                    raise ValueError(reason + ' Its name and labels cannot be changed.')
+                    raise ValueError(reason + ' Its ID, name and labels cannot be changed while it is referenced.')
             after = [update if item['AssetTypeID'] == asset_id else item for item in before]
-            for field in FIELDS:
-                setattr(row, field, update[field])
+            after.sort(key=lambda item: item['AssetTypeID'])
+            for field, value in update.items():
+                setattr(row, field, value)
             source = 'editor_edit'
         _append_revision(before, after, source, str(current_user.id))
         db.session.commit()
