@@ -23,7 +23,13 @@
                 {% for field, label, kind, required in catalog_action_fields %}
                 <div class="mb-3">
                     <label class="form-label" for="{{ target }}{{ field }}">{{ label }}</label>
-                    {% if kind == 'boolean' %}
+                    {% if kind in ('asset', 'reference') %}
+                    <select class="form-select" id="{{ target }}{{ field }}" name="{{ field }}" {% if kind == 'reference' %}multiple{% endif %}>
+                        {% if kind == 'asset' %}<option value="">Not set</option>{% endif %}
+                        {% for value, text in catalog_reference_options.get(field, []) %}<option value="{{ value }}">{{ text }}</option>{% endfor %}
+                    </select>
+                    {% if kind == 'reference' %}<div class="form-text">Use Ctrl or Command to select multiple entries.</div>{% endif %}
+                    {% elif kind == 'boolean' %}
                     <select class="form-select" id="{{ target }}{{ field }}" name="{{ field }}" {% if required %}required{% endif %}>
                         <option value="">Not set</option><option value="true">Yes</option><option value="false">No</option>
                     </select>

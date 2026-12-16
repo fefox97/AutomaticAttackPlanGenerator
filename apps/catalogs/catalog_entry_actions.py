@@ -96,10 +96,12 @@ def field_info(spec):
     for col in spec.model.__table__.columns:
         if col.name == spec.pk:
             continue
-        kind = 'json' if isinstance(col.type, JSON) else 'boolean' if isinstance(col.type, Boolean) else 'integer' if isinstance(col.type, Integer) else 'text'
+        kind = ('asset' if (spec.model is ThreatCatalogue and col.name == 'Asset') or (spec.model is MethodologyCatalogue and col.name == 'AssetType') else
+                'reference' if spec.model is ToolCatalogue and col.name in ('CapecID', 'PhaseID') else
+                'json' if isinstance(col.type, JSON) else 'boolean' if isinstance(col.type, Boolean) else 'integer' if isinstance(col.type, Integer) else 'text')
         fields.append((col.name, FIELD_LABELS.get(col.name, col.name), kind, not col.nullable))
     if spec.model is ThreatCatalogue:
-        fields.append(('CapecIDs', 'CAPEC IDs', 'json', False))
+        fields.append(('CapecIDs', 'CAPEC IDs', 'reference', False))
     return fields
 
 
@@ -109,7 +111,17 @@ def catalog_entry_action_context():
     if not key or not is_editor():
         return {'catalog_action_key': None}
     spec = CATALOGS[key]
-    return {'catalog_action_key': key, 'catalog_entry_form': CatalogEntryForm(formdata=None),
+    options = {}
+    if spec.model in (ThreatCatalogue, MethodologyCatalogue):
+        names = db.session.query(AssetTypes.Name).order_by(AssetTypes.Name).all()
+        options['Asset' if spec.model is ThreatCatalogue else 'AssetType'] = [(name, name) for (name,) in names]
+    if spec.model in (ThreatCatalogue, ToolCatalogue):
+        capecs = db.session.query(Capec.Capec_ID, Capec.Name).order_by(Capec.Capec_ID).all()
+        options['CapecIDs' if spec.model is ThreatCatalogue else 'CapecID'] = [(str(i), f'{i} — {name or chr(32)}') for i, name in capecs]
+    if spec.model is ToolCatalogue:
+        phases = db.session.query(PentestPhases.PhaseID, PentestPhases.PhaseName).order_by(PentestPhases.PhaseID).all()
+        options['PhaseID'] = [(str(i), f'{i} — {name or chr(32)}') for i, name in phases]
+    return {'catalog_reference_options': options, 'catalog_action_key': key, 'catalog_entry_form': CatalogEntryForm(formdata=None),
             'catalog_entry_actions_for': lambda row: row_action_data(spec, row),
             'catalog_action_fields': field_info(spec), 'catalog_id_is_text': spec.pk == 'TID',
             'catalog_editor_history': CatalogRevision.query.filter_by(Catalog=f'{spec.model.__tablename__}Editorial')
@@ -125,6 +137,9 @@ def validated_edit(key, spec, form_data):
     updated = {}
     for field, label, kind, required in field_info(spec):
         submitted = form_data.getlist(field)
+        if kind == 'reference':
+            updated[field] = submitted or None
+            continue
         if len(submitted) != 1:
             raise ValueError('Incomplete edit. Reopen the dialog and try again.')
         raw = submitted[0].strip()
@@ -234,6 +249,16 @@ def change_catalog_entry(catalog, operation):
             db.session.delete(row)
         else:
             updated = validated_edit(catalog, spec, request.form)
+            asset_field = 'Asset' if spec.model is ThreatCatalogue else 'AssetType' if spec.model is MethodologyCatalogue else None
+            if asset_field and updated[asset_field] != getattr(row, asset_field):
+                if (spec.model is ThreatCatalogue and not updated[asset_field]) or (updated[asset_field] is not None and not AssetTypes.query.filter_by(Name=updated[asset_field]).with_for_update().first()):
+                    raise ValueError('Select an existing asset type.')
+            if spec.model is ToolCatalogue:
+                for field in ('CapecID', 'PhaseID'):
+                    old = getattr(row, field)
+                    selected = updated[field]
+                    if old is not None and selected is not None and sorted(map(str, old)) == sorted(selected):
+                        updated[field] = old
             ids = request.form.getlist('new_entry_id')
             if len(ids) != 1 or not ids[0].strip():
                 raise ValueError('Enter a valid ID.')
