@@ -46,10 +46,10 @@ CATALOGS = {
     'macm-checks': Catalog(MacmChecks, 'ID', 'Name', 'macm_checks', 'MACMChecksCatalog',
         ((MacmChecks, ('ID',), 'Name'),), 'inactive'),
     'threat-catalog': Catalog(ThreatCatalogue, 'TID', 'Threat', 'threat_catalog', 'ThreatCatalog',
-        ((ThreatCatalogue, ('TID',), 'Threat'), (CapecThreatRel, ('Capec_ID', 'TID'), None)), 'locked'),
+        ((ThreatCatalogue, ('TID',), 'Threat'), (CapecThreatRel, ('Capec_ID', 'TID'), None))),
     'tools': Catalog(ToolCatalogue, 'ToolID', 'Name', 'tools', 'ToolCatalog',
         ((ToolCatalogue, ('ToolID',), 'Name'), (PentestPhases, ('PhaseID',), 'PhaseName'),
-         (CapecToolRel, ('ToolID', 'Capec_ID'), None), (ToolPhaseRel, ('ToolID', 'PhaseID'), None)), 'locked'),
+         (CapecToolRel, ('ToolID', 'Capec_ID'), None), (ToolPhaseRel, ('ToolID', 'PhaseID'), None))),
 }
 ENDPOINTS = {f'catalogs_blueprint.{spec.endpoint}': key for key, spec in CATALOGS.items()}
 FIELD_LABELS = {'ExtendedName': 'Extended name', 'ISOLayer': 'ISO layer', 'Commento': 'Comment'}
@@ -81,6 +81,25 @@ def delete_reason(spec, row):
         return 'Deletion is unavailable for entries that can be used by operational workflows.'
     if spec.delete_policy == 'inactive' and row.Activated is not False:
         return 'Only inactive MACM checks can be deleted.'
+    return None
+
+
+def persistent_delete_blocker(spec, row):
+    """Reject deletion before any persisted references can cascade."""
+    if spec.model is ThreatCatalogue:
+        references = ((CapecThreatRel, 'TID', row.TID),)
+    elif spec.model is ToolCatalogue:
+        references = (
+            (Attack, 'ToolID', row.ToolID),
+            (CapecToolRel, 'ToolID', row.ToolID),
+            (ToolPhaseRel, 'ToolID', row.ToolID),
+        )
+    else:
+        return None
+
+    for model, column, identifier in references:
+        if model.query.filter_by(**{column: identifier}).with_for_update().first() is not None:
+            return 'This entry cannot be deleted while it has saved references.'
     return None
 
 
@@ -246,6 +265,9 @@ def change_catalog_entry(catalog, operation):
                 reason = _reference_blocker(row)
                 if reason:
                     raise ValueError(reason)
+            reason = persistent_delete_blocker(spec, row)
+            if reason:
+                raise ValueError(reason)
             db.session.delete(row)
         else:
             updated = validated_edit(catalog, spec, request.form)
