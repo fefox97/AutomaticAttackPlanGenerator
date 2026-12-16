@@ -119,6 +119,23 @@ def row_action_data(spec, row):
             'delete_reason': delete_reason(spec, row)}
 
 
+ID_RESERVATION_CATALOGS = frozenset({'asset-types', 'protocols', 'methodologies'})
+
+
+def validate_suggested_id_change(catalog, original_id, new_id):
+    if new_id == original_id or catalog not in ID_RESERVATION_CATALOGS:
+        return
+    try:
+        from apps.catalogs.catalog_suggestions import is_catalog_id_reserved
+    except ModuleNotFoundError as exc:
+        # PEN-23 is supplied by development; never treat an unavailable check as clear.
+        if exc.name != 'apps.catalogs.catalog_suggestions':
+            raise
+        raise ValueError('Catalog ID reservations are unavailable; the ID was not changed.') from exc
+    if is_catalog_id_reserved(catalog, new_id):
+        raise ValueError('This ID is reserved by a pending suggestion in this catalog.')
+
+
 def field_info(spec):
     fields = []
     for col in spec.model.__table__.columns:
@@ -306,6 +323,7 @@ def change_catalog_entry(catalog, operation):
                 new_id = int(new_id)
             if new_id != identifier and db.session.get(spec.model, new_id) is not None:
                 raise ValueError('An entry with this ID already exists.')
+            validate_suggested_id_change(catalog, identifier, new_id)
             if spec.model is AssetTypes:
                 from apps.catalogs.asset_type_actions import AssetTypeEditForm, _reference_blocker
                 values = MultiDict({**{k: '' if v is None else str(v) for k, v in updated.items()},
