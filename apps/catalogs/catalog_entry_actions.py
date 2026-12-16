@@ -86,9 +86,8 @@ def delete_reason(spec, row):
 
 def persistent_delete_blocker(spec, row):
     """Reject deletion before any persisted references can cascade."""
-    if spec.model is ThreatCatalogue:
-        references = ((CapecThreatRel, 'TID', row.TID),)
-    elif spec.model is ToolCatalogue:
+    # A threat owns its association rows, not the linked CAPEC records.
+    if spec.model is ToolCatalogue:
         references = (
             (Attack, 'ToolID', row.ToolID),
             (CapecToolRel, 'ToolID', row.ToolID),
