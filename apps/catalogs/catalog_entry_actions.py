@@ -52,6 +52,16 @@ CATALOGS = {
          (CapecToolRel, ('ToolID', 'Capec_ID'), None), (ToolPhaseRel, ('ToolID', 'PhaseID'), None))),
 }
 ENDPOINTS = {f'catalogs_blueprint.{spec.endpoint}': key for key, spec in CATALOGS.items()}
+THREAT_RISK_SCORE_FIELDS = frozenset({
+    'EasyOfDiscovery',
+    'EasyOfExploit',
+    'Awareness',
+    'IntrusionDetection',
+    'LossOfConfidentiality',
+    'LossOfIntegrity',
+    'LossOfAvailability',
+    'LossOfAccountability',
+})
 FIELD_LABELS = {'ExtendedName': 'Extended name', 'ISOLayer': 'ISO layer', 'Commento': 'Comment'}
 
 
@@ -177,7 +187,10 @@ def validated_edit(key, spec, form_data):
         elif kind == 'integer':
             if not re.fullmatch(r'-?[0-9]+', raw) or not -(2 ** 31) <= int(raw) < 2 ** 31:
                 raise ValueError(f'{label} must be a valid integer.')
-            updated[field] = int(raw)
+            score = int(raw)
+            if key == 'threat-catalog' and field in THREAT_RISK_SCORE_FIELDS and not 0 <= score <= 9:
+                raise ValueError(f'{label} must be an integer between 0 and 9.')
+            updated[field] = score
         else:
             updated[field] = raw
         if field == 'Link' and raw:
