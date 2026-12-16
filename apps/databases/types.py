@@ -9,6 +9,8 @@ class ExternalReferencesType(types.TypeDecorator):
         return json.dumps(serialized)
 
     def process_result_value(self, value, dialect):
+        if value is None:
+            return []
         value = json.loads(value)
         deserialized = [json.loads(v) for v in value]
         return deserialized
