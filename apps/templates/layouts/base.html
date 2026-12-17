@@ -91,6 +91,7 @@
         {% include 'home/modals/error_modal.html' %}
         
         <div class="body-content">
+            {% block notices %}{% endblock notices %}
             {% block content %}{% endblock content %}
         </div>
         

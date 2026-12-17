@@ -50,9 +50,6 @@
 
 {% if proposal_catalog is defined %}
 {% if proposal_error %}<div class="alert alert-warning" role="alert">{{ proposal_error }}</div>{% endif %}
-{% for category, message in get_flashed_messages(with_categories=true, category_filter=['catalog-suggestion-warning', 'catalog-suggestion-success']) %}
-<div class="alert {{ 'alert-warning' if category.endswith('warning') else 'alert-success' }}" role="alert">{{ message }}</div>
-{% endfor %}
 {% if proposal_form and proposal_next_id is not none %}
 {{ proposal_dialog(proposal_form, 'catalogSuggestionDialog', 'Suggest a ' ~ proposal_spec.singular,
     url_for('.submit_catalog_suggestion', catalog=proposal_catalog), proposal_next_id, 'Submit suggestion') }}
