@@ -59,7 +59,7 @@
 {% endif %}
 
 {% if proposal_review %}
-<details class="card card-body mb-3" {% if proposal_pending %}open{% endif %}>
+<details class="card border-0 shadow mb-4 p-3" {% if proposal_pending %}open{% endif %}>
     <summary class="h6 mb-0">Pending suggestions ({{ proposal_pending|length }})</summary>
     {% for proposal in proposal_pending %}
     {% set dialog_id = 'catalogApproval' ~ proposal.id %}
